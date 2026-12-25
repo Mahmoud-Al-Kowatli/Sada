@@ -5,42 +5,64 @@ services:
       POSTGRES_USER: sada
       POSTGRES_PASSWORD: sada
       POSTGRES_DB: sada
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:${SADA_POSTGRES_PORT:-5432}:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U sada"], interval: 5s, retries: 10 }
 
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:${SADA_REDIS_PORT:-6379}:6379"]
 
   ai:
     build: ./ai-service
     environment:
       SADA_AI_CLASSIFIER: stub
-    ports: ["8100:8100"]
+    ports: ["127.0.0.1:${SADA_AI_PORT:-8100}:8100"]
     volumes: ["ai_var:/app/var"]
 
   backend:
     build: ./backend
-    environment:
+    environment: &banking
+      SADA_REDIS_LIMITS: "true"
+      SADA_RECONCILIATION_HOURS: "${SADA_RECONCILIATION_HOURS:-24}"
+      SADA_QUEUE_ASSESSMENTS: "true"
+      SADA_WEBHOOK_URL: http://backend:8000/api/v1/simulator/events
+      SADA_WEBHOOK_SECRET: local-simulator-demo-only
       SADA_DATABASE_URL: postgresql+psycopg://sada:sada@postgres:5432/sada
       SADA_REDIS_URL: redis://redis:6379/0
       SADA_AI_SERVICE_URL: http://ai:8100
       SADA_JWT_SECRET: dev-only-secret-change-me-before-any-deployment-0123456789
       SADA_OTP_DEV_ECHO: "true"
+      SADA_MODEL_REPORTS_DIR: /reports
       SADA_EVIDENCE_DIR: /app/var/evidence
       SADA_CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173"]'
-    ports: ["8000:8000"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    ports: ["127.0.0.1:${SADA_BACKEND_PORT:-8000}:8000"]
     depends_on:
       postgres: { condition: service_healthy }
       ai: { condition: service_started }
+      redis: { condition: service_started }
+    volumes: ["evidence:/app/var","./ai-service/reports:/reports:ro"]
+
+  worker:
+    build: ./backend
+    command: ["python","-m","scripts.worker"]
+    environment: *banking
+    depends_on:
+      backend: { condition: service_healthy }
+      redis: { condition: service_started }
+    restart: on-failure
     volumes: ["evidence:/app/var"]
 
   frontend:
     build: ./frontend
     environment:
       VITE_API_PROXY: http://backend:8000
-    ports: ["5173:5173"]
+    ports: ["127.0.0.1:${SADA_FRONTEND_PORT:-5173}:5173"]
     depends_on: [backend]
 
 volumes:
