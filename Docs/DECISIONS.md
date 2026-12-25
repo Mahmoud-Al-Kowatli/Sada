@@ -25,3 +25,11 @@
 **ADR-12 · OTP simulated.** No SMS provider in the prototype. The challenge is hashed with expiry and single use; the code is echoed in dev only (`SADA_OTP_DEV_ECHO`).
 
 **ADR-13 · Currency SAR in the demo data** because the Figma kit uses it; the proposal is written for Syria. Open decision — one-line change in `scripts/seed.py`.
+
+## Phase 3.6
+
+Use one local transaction for inbox persistence. An unavailable broker can delay live hints without changing the outcome of a payment. Keep full statement balances independent of row filters. Signed decimals stay authoritative on the server.
+
+## Phases 3.7–3.10
+
+A delivery can be retried independently of its originating financial command. Preserve the event ID for receiver deduplication and record operator retries. Keep shared audio optional and supervise it separately from HTTP workers. A score may inform human review and cannot authorize a transaction. Verify recovery in an isolated database using encrypted snapshots. Keep local credentials, customer media and snapshots out of version control.
