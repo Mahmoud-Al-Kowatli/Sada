@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 async function login(p: Page, email = 'ahmad.mansouri@example.com', password = 'Customer#2026') {
   await p.goto('/login')
@@ -6,7 +7,9 @@ async function login(p: Page, email = 'ahmad.mansouri@example.com', password = '
     await p.getByRole('button', { name: 'English' }).click()
   await p.locator('[name=email]').fill(email)
   await p.locator('[name=password]').fill(password)
+  const signedIn = p.waitForResponse((response) => response.url().endsWith('/api/v1/auth/login'))
   await p.getByRole('button', { name: 'Sign in' }).click()
+  expect((await signedIn).status()).toBe(200)
   await expect(p.locator('header')).toBeVisible()
 }
 test('mobile directory, verified payment, statements, downloads, receipt and removal', async ({
@@ -52,8 +55,15 @@ test('live changes, read state across tabs, persistence, reconnect and customer 
   page: p,
   context,
   browser,
+  request,
 }) => {
-  await login(p)
+  // Keep these three logins independent of the payment tests' per-customer rate limit.
+  const email = randomUUID() + '@example.com'
+  const registration = await request.post('/api/v1/auth/register', {
+    data: { email, full_name: 'Inbox Customer', password: 'Customer#2026' },
+  })
+  expect(registration.ok()).toBe(true)
+  await login(p, email)
   await p.goto('/notifications')
   await p.getByText('Mark all as read').click()
   await expect(p.locator('.notice.unread')).toHaveCount(0)
@@ -66,19 +76,26 @@ test('live changes, read state across tabs, persistence, reconnect and customer 
     )
     await tab.goto('/notifications')
     await expect.poll(() => connections).toBeGreaterThan(1)
-    await login(second)
+    await login(second, email)
     await expect(p.locator('.notice.unread')).toHaveCount(1, { timeout: 9500 })
     await expect(tab.locator('.notice.unread')).toHaveCount(1, { timeout: 9500 })
     await p.locator('.notice.unread').getByText('Mark as read').click()
     await expect(tab.locator('.notice.unread')).toHaveCount(0, { timeout: 9500 })
     await p.getByText('Sign out').click()
-    await login(p)
+    await expect(p).toHaveURL(/login$/)
+    await login(p, email)
     await p.goto('/notifications')
     await expect(p.locator('.notice.unread')).toHaveCount(1)
+    const inbox = await (await p.request.get('/api/v1/notifications?unread=true')).json()
+    expect(inbox.items).toHaveLength(1)
+    const detail = '/api/v1/notifications/' + inbox.items[0].notification_id
+    expect((await p.request.get(detail)).status()).toBe(200)
     await p.getByText('Sign out').click()
+    await expect(p).toHaveURL(/login$/)
     await login(p, 'khaled.salem@example.com')
     await p.goto('/notifications')
     await expect(p.getByText('New sign-in').first()).toBeVisible()
+    expect((await p.request.get(detail)).status()).toBe(404)
     await expect(p.getByText('8.05 SAR', { exact: false })).toHaveCount(0)
   } finally {
     await tab.close()
