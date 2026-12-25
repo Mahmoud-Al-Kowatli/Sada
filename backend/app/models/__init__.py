@@ -10,14 +10,19 @@ Design notes that matter when reading the diagram:
 - REVIEW_CASE points at either a ticket or a transfer (exclusive arc, enforced by a CHECK).
 - AUDIT_LOG is append-only; entity_type + entity_id form a polymorphic reference.
 """
+
+from app.models import banking as banking
+from app.models import identity as identity
 from app.models.entities import (  # noqa: F401
     AudioAssessment,
     AudioFile,
     AuditLog,
     BankAccount,
+    Delivery,
     LedgerEntry,
     LedgerTransaction,
     OtpChallenge,
+    Receipt,
     ReviewCase,
     Role,
     SupportTicket,
@@ -26,3 +31,22 @@ from app.models.entities import (  # noqa: F401
     User,
     UserRole,
 )
+
+__all__ = [
+    "Delivery",
+    "Receipt",
+    "AudioAssessment",
+    "AudioFile",
+    "AuditLog",
+    "BankAccount",
+    "LedgerEntry",
+    "LedgerTransaction",
+    "OtpChallenge",
+    "ReviewCase",
+    "Role",
+    "SupportTicket",
+    "SystemSetting",
+    "Transfer",
+    "User",
+    "UserRole",
+]

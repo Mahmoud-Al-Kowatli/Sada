@@ -1,11 +1,12 @@
 """UC-01: internal transfer. Covers the 422 business errors, the OTP gate, the atomic
 execution path (200) and the risk hold path (202) with its REVIEW_CASE."""
+
 from decimal import Decimal
 
 from sqlalchemy import select
 
 from app.core.db import SessionLocal
-from app.models import BankAccount, LedgerEntry, LedgerTransaction, ReviewCase, Transfer
+from app.models import BankAccount, LedgerEntry, LedgerTransaction, ReviewCase
 
 
 def _accounts(client, headers):
@@ -14,17 +15,30 @@ def _accounts(client, headers):
 
 def _precheck(client, headers, amount, dest="100058329017"):
     acc = _accounts(client, headers)[0]
-    return client.post("/api/v1/transfers/precheck", headers=headers, json={
-        "source_account_id": acc["account_id"], "destination_account_number": dest, "amount": str(amount),
-    })
+    return client.post(
+        "/api/v1/transfers/precheck",
+        headers=headers,
+        json={
+            "source_account_id": acc["account_id"],
+            "destination_account_number": dest,
+            "amount": str(amount),
+        },
+    )
 
 
 def _execute(client, headers, amount, otp_id, code, dest="100058329017"):
     acc = _accounts(client, headers)[0]
-    return client.post("/api/v1/transfers", headers=headers, json={
-        "source_account_id": acc["account_id"], "destination_account_number": dest, "amount": str(amount),
-        "otp_id": otp_id, "otp_code": code,
-    })
+    return client.post(
+        "/api/v1/transfers",
+        headers=headers,
+        json={
+            "source_account_id": acc["account_id"],
+            "destination_account_number": dest,
+            "amount": str(amount),
+            "otp_id": otp_id,
+            "otp_code": code,
+        },
+    )
 
 
 def test_requires_auth(client):
@@ -39,7 +53,9 @@ def test_precheck_errors(client, customer):
 
 def test_invalid_otp_rejected(client, customer):
     pre = _precheck(client, customer, 100).json()
-    r = _execute(client, customer, 100, pre["otp_id"], "000000")
+    r = _execute(
+        client, customer, 100, pre["otp_id"], "000000" if pre["dev_otp_code"] != "000000" else "111111"
+    )
     assert r.status_code == 401 and r.json()["code"] == "INVALID_OTP"
 
 
@@ -56,7 +72,9 @@ def test_small_transfer_completes_atomically(client, customer):
         assert src.available_balance == Decimal("24600.00")
         assert dst.available_balance == Decimal("1250.00")
         tx = db.execute(select(LedgerTransaction)).scalar_one()
-        entries = db.execute(select(LedgerEntry).where(LedgerEntry.ledger_tx_id == tx.ledger_tx_id)).scalars().all()
+        entries = (
+            db.execute(select(LedgerEntry).where(LedgerEntry.ledger_tx_id == tx.ledger_tx_id)).scalars().all()
+        )
         debit = sum(e.amount for e in entries if e.entry_type == "DEBIT")
         credit = sum(e.amount for e in entries if e.entry_type == "CREDIT")
         assert debit == credit == Decimal("250.00")  # double entry holds

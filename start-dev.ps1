@@ -1,7 +1,8 @@
 ﻿# صدى — تشغيل محلي بنقرة واحدة (Windows / PowerShell)
 # يفتح ثلاث نوافذ: Sada AI (8100) ، Backend (8000) ، Frontend (5173) ثم يفتح المتصفح.
-# المتطلبات: Python 3.11+ و Node 18+ على PATH. يستخدم SQLite فلا حاجة لـ PostgreSQL.
+# المتطلبات: Python + uv (3.12) و Node 18+ على PATH. يستخدم SQLite فلا حاجة لـ PostgreSQL.
 
+param([switch]$PrepareOnly)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
@@ -12,35 +13,54 @@ function Need($cmd, $hint) {
 Need python "ثبّت Python من python.org وفعّل Add to PATH."
 Need npm    "ثبّت Node.js LTS من nodejs.org."
 
-# ---------- 1) Sada AI ----------
-if (-not (Test-Path "ai-service\.venv")) {
-  Write-Host "▶ إنشاء بيئة Sada AI وتثبيت المتطلبات…" -ForegroundColor Cyan
-  python -m venv ai-service\.venv
-  & ai-service\.venv\Scripts\pip.exe install -q -r ai-service\requirements.txt
+function Assert-SadaExit([string]$step) {
+    if ($LASTEXITCODE -ne 0) { throw "$step failed with exit code $LASTEXITCODE" }
 }
+$uv = (Get-Command uv.exe -ErrorAction SilentlyContinue).Source
+if (-not $uv) {
+    $uv = Join-Path $root '.dev-tools\Scripts\uv.exe'
+    if (-not (Test-Path -LiteralPath $uv)) {
+        python -m venv .dev-tools
+        Assert-SadaExit 'Bootstrap environment'
+        & .\.dev-tools\Scripts\python.exe -m pip install uv==0.14.0
+        Assert-SadaExit 'Install uv'
+    }
+}
+& $uv sync --project backend --locked
+Assert-SadaExit 'Sync backend'
+$aiPython = Join-Path $root 'ai-service\.venv\Scripts\python.exe'
+if (-not (Test-Path -LiteralPath $aiPython)) {
+    & $uv venv --python 3.12 ai-service\.venv
+    Assert-SadaExit 'Create AI environment'
+}
+& $uv pip install --python $aiPython -r ai-service\requirements.txt
+Assert-SadaExit 'Sync AI dependencies'
+if (-not (Test-Path 'frontend\node_modules\.bin\vite.cmd')) {
+    Push-Location frontend
+    try {
+        npm.cmd ci
+        Assert-SadaExit 'Install frontend'
+    } finally { Pop-Location }
+}
+if ($PrepareOnly) { return }
+
 Start-Process powershell -ArgumentList "-NoExit","-Command","cd '$root\ai-service'; .\.venv\Scripts\Activate.ps1; `$host.UI.RawUI.WindowTitle='Sada AI :8100'; uvicorn app.main:app --port 8100"
 
 # ---------- 2) Backend ----------
-if (-not (Test-Path "backend\.venv")) {
-  Write-Host "▶ إنشاء بيئة الـ backend وتثبيت المتطلبات…" -ForegroundColor Cyan
-  python -m venv backend\.venv
-  & backend\.venv\Scripts\pip.exe install -q -r backend\requirements.txt
-}
 New-Item -ItemType Directory -Force -Path backend\var | Out-Null
 $env:SADA_DATABASE_URL = "sqlite:///./var/dev.db"
 $env:SADA_EVIDENCE_DIR = "./var/evidence"
 $env:SADA_AI_SERVICE_URL = "http://localhost:8100"
 Push-Location backend
+& .\.venv\Scripts\alembic.exe upgrade head
+Assert-SadaExit "Upgrade banking schema"
 & .\.venv\Scripts\python.exe -m scripts.seed
+Assert-SadaExit "Seed demo accounts"
 Pop-Location
-Start-Process powershell -ArgumentList "-NoExit","-Command","cd '$root\backend'; .\.venv\Scripts\Activate.ps1; `$env:SADA_DATABASE_URL='sqlite:///./var/dev.db'; `$env:SADA_EVIDENCE_DIR='./var/evidence'; `$env:SADA_AI_SERVICE_URL='http://localhost:8100'; `$host.UI.RawUI.WindowTitle='Sada Backend :8000'; uvicorn app.main:app --port 8000 --reload"
+Start-Process powershell -ArgumentList "-NoExit","-Command","cd '$root\backend'; .\.venv\Scripts\Activate.ps1; `$env:SADA_DATABASE_URL='sqlite:///./var/dev.db'; `$env:SADA_EVIDENCE_DIR='./var/evidence'; `$env:SADA_AI_SERVICE_URL='http://localhost:8100'; `$host.UI.RawUI.WindowTitle='Sada Backend :8000'; uvicorn app.main:app --port 8000 --reload --no-access-log"
 
 # ---------- 3) Frontend ----------
-if (-not (Test-Path "frontend\node_modules")) {
-  Write-Host "▶ تثبيت حزم الواجهة (npm install)…" -ForegroundColor Cyan
-  Push-Location frontend; npm install --silent; Pop-Location
-}
-Start-Process powershell -ArgumentList "-NoExit","-Command","cd '$root\frontend'; `$host.UI.RawUI.WindowTitle='Sada Frontend :5173'; npm run dev"
+Start-Process powershell -ArgumentList "-NoExit","-Command","cd '$root\frontend'; `$host.UI.RawUI.WindowTitle='Sada Frontend :5173'; npm.cmd run dev -- --strictPort"
 
 Start-Sleep -Seconds 6
 Start-Process "http://localhost:5173/login"
