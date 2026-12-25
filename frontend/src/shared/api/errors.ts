@@ -1,0 +1,60 @@
+import i18n from '@/locales'
+const errors: Record<string, string> = {
+  INVALID_ACCOUNT: 'Check the account number.',
+  BENEFICIARY_EXISTS: 'This beneficiary is already saved.',
+  NARROW_PERIOD: 'Choose a shorter period to download up to 10,000 entries.',
+  JOB_NOT_FAILED: 'Only failed jobs can be retried.',
+  NETWORK: 'Unable to reach the server. Check your connection.',
+  INVALID_OTP: 'Invalid verification code.',
+  OTP_EXPIRED: 'This code has expired.',
+  UNAUTHORIZED: 'Please sign in again.',
+  REAUTH_REQUIRED: 'Please confirm your identity.',
+  BAD_CREDENTIALS: 'Check your email and password.',
+  MFA_REQUIRED: 'Enter a new code from your authenticator app.',
+  INVALID_TOKEN: 'The code is invalid or expired.',
+  CURRENT_PASSWORD: 'The current password is incorrect.',
+  PASSWORD_REUSED: 'Choose a different password.',
+  INVALID_ENROLLMENT: 'Set up your authenticator again.',
+  ALREADY_ENABLED: 'Two-factor authentication is already enabled.',
+  DELIVERY_UNAVAILABLE: 'Delivery is unavailable. Try again later.',
+  USER_SUSPENDED: 'Access to this account has been suspended.',
+  EMAIL_TAKEN: 'This email address is already in use.',
+  INVALID_NAME: 'Enter your full name.',
+  NOT_FOUND: 'No matching record was found.',
+  ACCOUNT_NOT_FOUND: 'Account not found.',
+  ACCOUNT_INACTIVE: 'This account is inactive.',
+  DESTINATION_INACTIVE: 'The recipient account is inactive.',
+  DESTINATION_NOT_FOUND: 'Check the recipient account number.',
+  SAME_ACCOUNT: 'Choose a different recipient account.',
+  INSUFFICIENT_BALANCE: 'Insufficient available balance.',
+  INVALID_AMOUNT: 'Enter a valid amount.',
+  INVALID_LIMIT: 'Enter a higher daily limit.',
+  INVALID_PHONE: 'Check the new phone number.',
+  INVALID_PERIOD: 'Check the date range.',
+  CURRENCY_MISMATCH: 'The accounts use different currencies.',
+  IDEMPOTENCY_CONFLICT: 'The request differs from the original. Check your history.',
+  INVALID_SETTING: 'Check this setting and the related limits.',
+  INVALID_ROLES: 'Choose valid roles.',
+  SELF_DEMOTION: 'You cannot remove your own administrator access.',
+  CLAIMED_BY_OTHER: 'Another reviewer claimed this case.',
+  CASE_CLOSED: 'This case is already closed.',
+  INVALID_HELD_TRANSFER: 'This transfer is no longer on hold.',
+  SELF_REVIEW: 'Another reviewer must decide this case.',
+  RATIONALE_REQUIRED: 'Enter a reason for the decision.',
+  FILE_TOO_LARGE: 'Select a file up to 10 MB.',
+  UNSUPPORTED_FORMAT: 'Choose a WAV or FLAC file.',
+  EMPTY_FILE: 'Choose a file containing audio.',
+  FORBIDDEN: 'You do not have access to this action.',
+  INSUFFICIENT_FUNDS: 'Insufficient available balance.',
+  DAILY_LIMIT_EXCEEDED: 'Daily limit exceeded.',
+  VALIDATION_ERROR: 'Please check the details you entered.',
+  RATE_LIMITED: 'Too many requests. Please try again later.',
+}
+export function translateError(code?: string, message?: string) {
+  if (i18n.language === 'en') return errors[code ?? ''] ?? 'Could not complete this request.'
+  return code === 'NETWORK'
+    ? 'تعذر الاتصال بالخادم'
+    : message && /[\u0600-\u06ff]/.test(message)
+      ? message
+      : 'تعذر إتمام الطلب'
+}

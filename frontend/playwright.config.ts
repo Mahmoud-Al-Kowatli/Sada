@@ -9,9 +9,19 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL,
-    channel: process.platform === 'win32' ? 'chrome' : undefined,
-    launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] },
   },
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        browserName: 'chromium',
+        channel: process.platform === 'win32' ? 'chrome' : undefined,
+        launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] },
+      },
+    },
+    { name: 'firefox', testMatch: /compatibility\.spec\.ts$/, use: { browserName: 'firefox' } },
+    { name: 'webkit', testMatch: /compatibility\.spec\.ts$/, use: { browserName: 'webkit' } },
+  ],
   webServer: [
     {
       command: python + ' -m scripts.browser_test_server',

@@ -1,6 +1,6 @@
 # Architecture
 
-See [Phase 3.0–3.4](PHASE_3.md) for the current banking, identity and database contracts. [Phase 2](PHASE_2.md) records the baseline.
+See [Phase 3.0–3.4](PHASE_3.md) for the banking and identity contracts and [the Phase 3 report](PHASE_3_FINAL.md) for the latest database revision. [Phase 2](PHASE_2.md) records the baseline.
 
 ## Services
 ```
@@ -9,11 +9,13 @@ Customer Web App / Staff Dashboard (React, :5173)
         ▼
 Sada Platform API (FastAPI, :8000) ──── PostgreSQL (all ERD tables)
    ├─ auth            register/login/me (Argon2id, JWT HS256)
-   ├─ accounts        balances, transfer history, beneficiary lookup
+   ├─ accounts        balances, history, saved beneficiaries and statement exports
    ├─ transfers       UC-01 precheck + OTP, execute (Ledger Service / Risk Engine)
    ├─ tickets         UC-02 sensitive request + audio (Evidence Storage, AI client, Risk Engine)
    ├─ cases           UC-04 queue, claim, evidence, audio stream, decision
-   └─ admin           settings, users/roles, audit, ledger, reversal, stats
+   ├─ notifications   recipient inbox, read state and event stream
+   ├─ media           optional shared rooms, consent, agent claims and live scores
+   └─ admin           settings, users/roles, audit, ledger, reversal, jobs, metrics
         │ HTTP multipart (timeout 8 s → UNAVAILABLE)
         ▼
 Sada AI (FastAPI, :8100) ──── SQLite assessments.db
@@ -87,10 +89,10 @@ AssessmentOut: {assessment_id, status: COMPLETED|INSUFFICIENT_QUALITY|INVALID_AU
 ```
 
 ## Frontend map (`frontend/src`)
-`api/client.ts` fetch wrapper + types · `auth.tsx` AuthProvider (server sessions and HttpOnly cookies) · `components/Layout.tsx`
-Shell/nav, `Chip`, `AuthHero` · `pages/Auth.tsx` login/register · `pages/Home.tsx` · `pages/Transfers.tsx`
-list + 2-step new transfer + result · `pages/Support.tsx` tickets + new sensitive request · `pages/Review.tsx`
-queue + case screen · `styles/global.css` tokens.
+
+The React Router configuration in `app/Router.tsx` loads feature screens on demand. `app/AuthProvider.tsx` manages server sessions, while shared API hooks own query keys, cancellation and invalidation. The generated TypeScript contract is derived from FastAPI. The `features` directory contains the customer, support, review, administration and calling workflows.
+
+See [frontend architecture](FRONTEND_ARCHITECTURE.md), [testing](FRONTEND_TESTING.md) and the [Phase 3.5 report](PHASE_3_5.md).
 
 ## Data flow for a held transfer (UC-01 → UC-04)
 1. `/transfers` → `transfers.execute_transfer` → `risk.evaluate_transfer` = MANUAL_REVIEW
@@ -98,3 +100,11 @@ queue + case screen · `styles/global.css` tokens.
 3. Staff `/cases/{id}/claim` → IN_REVIEW, audit `CLAIM_CASE`
 4. `/cases/{id}/decision` ACCEPTED → `transfers.settle_held_transfer` → `ledger.post_transaction(from_frozen=True)` → COMPLETED
    REJECTED → `transfers.cancel_held_transfer` → `ledger.release_hold` → CANCELLED ; audit `CASE_*`; one commit.
+
+## Phase 3.6
+
+Account commands and read projections share one ledger. The [inbox](NOTIFICATIONS.md) joins the originating command transaction. Redis carries reload hints after commit. See [statement semantics](STATEMENTS.md).
+
+## Background services and deployment
+
+The [worker](WORKERS.md) dispatches durable outbox events and exposes job status through the administration API. The optional [LiveKit supervisor](MEDIA.md) coordinates customer microphone subscriptions via PostgreSQL leases. The [deployment rehearsal](STAGING.md) runs the built web client, reverse proxy, banking API, PostgreSQL, Redis and queue worker. It tests operation without scoring or external delivery. See the [verification record](PHASE_3_FINAL.md).

@@ -6,7 +6,7 @@
 sada/
 ├── backend/      Sada Platform API  — FastAPI + SQLAlchemy + PostgreSQL   (منفذ 8000)
 ├── ai-service/   Sada AI            — FastAPI + numpy/soundfile (+ PyTorch اختياري) (منفذ 8100)
-├── frontend/     تطبيق الويب        — React + TypeScript + Vite, RTL, خط Cairo  (منفذ 5173)
+├── frontend/     تطبيق الويب        — React + TypeScript + Vite, RTL/LTR, خط Cairo  (منفذ 5173)
 └── docker-compose.yml
 ```
 
@@ -15,6 +15,10 @@ sada/
 [تقرير المرحلة 3.0 إلى 3.4](Docs/PHASE_3.md) يشرح آلية منع تكرار التحويل، ومطابقة الدفتر، وإدارة الجلسات، وترقية قاعدة البيانات إلى الإصدار `0007`، ونتائج الاختبارات.
 
 يوضح [تقرير مراجعة البرمجيات](Docs/SOFTWARE_REVIEW.md) حدود النسخة التجريبية والعقود البرمجية والاختبارات. تتضمن نسخة Docker عاملاً لمهام الصوت ومحاكياً للأحداث الموقّعة. تعمل نسخة Windows المحلية بالتقييم المتزامن.
+
+## واجهة المستخدم في المرحلة 3.5
+
+تدعم الواجهة العربية والإنجليزية، وتستخدم React وTypeScript وTanStack Query مع أنواع مولّدة من FastAPI. راجع [تقرير المرحلة 3.5](Docs/PHASE_3_5.md) و[بنية الواجهة](Docs/FRONTEND_ARCHITECTURE.md) و[دليل الاختبارات](Docs/FRONTEND_TESTING.md).
 
 ## المرحلة الثانية
 
@@ -31,7 +35,7 @@ docker compose up --build
 
 ## التشغيل اليدوي (Windows / بدون Docker)
 
-شغّل `start-dev.bat` لإعداد بيئات Python 3.12 باستخدام uv وتشغيل التطبيق مع SQLite. يتطلب ذلك Python وNode.js مع npm. يمكن تجهيز البيئات فقط عبر `.\start-dev.ps1 -PrepareOnly`. لا تحتاج إلى Redis للتشغيل المحلي. للتشغيل اليدوي استخدم الأوامر التالية مع uv.
+شغّل `start-dev.bat` لإعداد بيئات Python 3.12 باستخدام uv وتشغيل التطبيق مع SQLite. يتطلب ذلك Python وNode.js 22.12 أو أحدث من سلسلة 22 مع npm. يمكن تجهيز البيئات فقط عبر `.\start-dev.ps1 -PrepareOnly`. لا تحتاج إلى Redis للتشغيل المحلي. للتشغيل اليدوي استخدم الأوامر التالية مع uv.
 
 ```powershell
 # 1) خدمة الذكاء الاصطناعي
@@ -52,7 +56,7 @@ uvicorn app.main:app --port 8000 --reload --no-access-log
 
 # 3) الواجهة (نافذة ثالثة)
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -84,7 +88,9 @@ npm run dev
 ```bash
 cd backend && uv run --locked pytest -q  # UC-01, UC-02, UC-04، توازن القيد المزدوج، OTP، الصلاحيات
 cd ../ai-service && python -m pytest -q
-cd ../frontend && npm ci && npm run build && npm run test:e2e
+cd ../frontend && npm ci
+npx playwright install chromium firefox webkit
+npm run verify
 ```
 
 ## واجهة الـ API (مختصر)
@@ -117,6 +123,16 @@ cd ../frontend && npm ci && npm run build && npm run test:e2e
 
 ## ما لم يُنفَّذ بعد (الدفعة القادمة)
 
-- وسيط اتصال للمكالمات عبر الشبكات المقيدة والتقاط الصوت من خادم الوسائط.
+- التحقق من الاتصال عبر شبكات فعلية مقيدة باستخدام TURN وإعداد خدمة الوسائط للإنتاج.
 - تدريب النموذج الأساسي B0 ودفتر التجارب (Kaggle) وتصدير checkpoint.
 - ربط إرسال رمز التحقق بمزود فعلي والتحقق من صور التفسير الحقيقية للنموذج.
+
+## المرحلة 3.6
+
+لمراجعة المرحلة ٣٫٦، راجع [التقرير](Docs/PHASE_3_6.md) و[كشف الحساب](Docs/STATEMENTS.md) و[الإشعارات](Docs/NOTIFICATIONS.md). بعد تحديث الحزم عبر uv sync --locked شغّل uv run alembic upgrade head من مجلد backend. يفعّل Docker Compose إشعارات Redis تلقائياً. للتحقق من الواجهة شغّل npm run verify من مجلد frontend.
+
+## المراحل 3.7 إلى 3.10
+
+أصبحت لوحة الإدارة تعرض [حالة المهام وإعادة المحاولة](Docs/WORKERS.md). ولتجربة [المكالمات عبر LiveKit](Docs/MEDIA.md) يمكن تفعيل خادم الوسائط الاختياري لمعالجة صوت العميل بموافقته. يبقى الاتصال المباشر هو الوضع الافتراضي محلياً.
+
+بعد تثبيت الحزم من مجلد `backend`، شغّل `uv run --locked alembic upgrade head` للوصول إلى إصدار قاعدة البيانات `0010`. راجع [تجربة النشر المحلي عبر HTTPS واستعادة النسخ الاحتياطية](Docs/STAGING.md) و[تقرير التحقق النهائي وحدود التجربة](Docs/PHASE_3_FINAL.md).

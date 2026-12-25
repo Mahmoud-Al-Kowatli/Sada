@@ -1,0 +1,62 @@
+# Standalone, loopback-only rehearsal with production settings and a built web client.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sada
+      POSTGRES_DB: sada
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Initialize stage first}
+    volumes: ["data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U sada -d sada"]
+      interval: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 3s
+      retries: 20
+  backend:
+    build: ./backend
+    environment: &settings
+      SADA_DATABASE_URL: postgresql+psycopg://sada:${DB_PASSWORD}@postgres:5432/sada
+      SADA_REDIS_URL: redis://redis:6379/0
+      SADA_ENVIRONMENT: production
+      SADA_DEBUG: "false"
+      SADA_OTP_DEV_ECHO: "false"
+      SADA_REDIS_INBOX: "true"
+      SADA_QUEUE_ASSESSMENTS: "true"
+      SADA_CORS_ORIGINS: '["https://127.0.0.1:58443"]'
+      SADA_JWT_SECRET: ${SESSION_SECRET:?}
+      SADA_TOTP_KEY: ${TOTP_KEY:?}
+      SADA_EVIDENCE_KEY: ${EVIDENCE_KEY:?}
+      SADA_EVIDENCE_DIR: /app/var/evidence
+    command: ["sh","-ec","alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log --forwarded-allow-ips '*'"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    volumes: ["evidence:/app/var"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/ready',timeout=3)"]
+      interval: 4s
+      retries: 25
+  worker:
+    build: ./backend
+    command: ["python","-m","scripts.worker"]
+    environment: *settings
+    depends_on:
+      backend: {condition: service_healthy}
+    volumes: ["evidence:/app/var"]
+    restart: on-failure
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.stage
+    ports: ["127.0.0.1:58443:8443"]
+    volumes: ["./var/stage/tls:/tls:ro"]
+    depends_on:
+      backend: {condition: service_healthy}
+volumes:
+  data:
+  evidence:
