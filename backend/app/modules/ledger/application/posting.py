@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.models import BankAccount, LedgerEntry, LedgerTransaction, Transfer
 from app.modules.ledger.domain.entries import LedgerError as LedgerError
 from app.modules.ledger.domain.entries import assert_balanced
+from app.modules.notifications.application import dispatch as inbox
 
 
 def _now() -> dt.datetime:
@@ -156,4 +157,5 @@ def reverse_transaction(
         if not transfer or transfer.status != "COMPLETED":
             raise LedgerError("invalid transfer", "INVALID_REVERSAL")
         transfer.status = "REVERSED"
+        inbox.transfer(db, transfer, "REVERSED")
     return post_transaction(db, transaction_type="REVERSAL", entries=mirrored, reversal_of_id=original_tx_id)

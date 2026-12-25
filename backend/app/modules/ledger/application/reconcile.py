@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal
 from app.models import BankAccount, LedgerTransaction, Transfer
 from app.models.banking import OpeningBalance, ReconciliationIssue, ReconciliationRun
+from app.modules.notifications.application import dispatch as inbox
 from app.services.audit import append_audit
 from app.shared.infrastructure.unit_of_work import unit_of_work
 
@@ -104,6 +105,8 @@ def check(db: Session, actor: UUID | None) -> ReconciliationRun:
     )
     db.add(run)
     db.flush()
+    if issues:
+        inbox.broadcast(db, "DISCREPANCY", run.run_id)
     for issue in issues:
         issue.run_id = run.run_id
         db.add(issue)

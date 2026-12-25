@@ -27,6 +27,7 @@ from app.models import (
     Transfer,
     User,
 )
+from app.modules.notifications.application import dispatch as inbox
 from app.modules.risk.application.evaluate import evaluate_sensitive_request
 from app.modules.support.domain.instructions import validate_instruction
 from app.services import ai_client
@@ -224,6 +225,7 @@ def submit_sensitive_request(
     )
     db.add(assessment)
     db.flush()
+    inbox.ticket(db, ticket, "SUBMITTED")
     if get_settings().queue_assessments:
         ticket.status = "ASSESSING"
         db.add(Delivery(kind="assess", subject_id=assessment.assessment_id))
@@ -276,6 +278,15 @@ def finish_assessment(
         db.flush()
         append_audit(db, event_type="OPEN_CASE", entity_type="REVIEW_CASE", entity_id=case.case_id)
 
+        inbox.review(db, ticket, case)
+    else:
+        inbox.broadcast(
+            db, "REQUEST_WAITING", ticket.ticket_id, exclude=ticket.customer_id, reference=ticket.reference
+        )
+    if ai.status == "UNAVAILABLE":
+        inbox.broadcast(
+            db, "AI_UNAVAILABLE", ticket.ticket_id, exclude=ticket.customer_id, reference=ticket.reference
+        )
     append_audit(
         db,
         event_type="ASSESSMENT_FINISHED" if queued else "SUBMIT_SENSITIVE_REQUEST",

@@ -11,14 +11,23 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app import schemas as out
 from app.api.deps import current_user, require_permission
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.models import User
+from app.modules.notifications.application import dispatch as inbox
 from app.services import ai_client, settings_store
 from app.services.audit import append_audit
 from app.shared.infrastructure.unit_of_work import unit_of_work
 
-router = APIRouter(prefix="/calls", tags=["support calls"])
+
+def direct_only():
+    if get_settings().media_url:
+        raise HTTPException(404)
+
+
+router = APIRouter(prefix="/calls", tags=["support calls"], dependencies=[Depends(direct_only)])
 customer = require_permission("calls.start")
 staff = require_permission("calls.answer")
 
@@ -66,12 +75,14 @@ def participant(key, user):
 
 def record(db, key, user, event):
     with unit_of_work(db):
+        if event == "CONSENT_CALL":
+            inbox.broadcast(db, "CALL_WAITING", key, exclude=user.user_id)
         append_audit(
             db, event_type=event, entity_type="SUPPORT_CALL", entity_id=key, actor_user_id=user.user_id
         )
 
 
-@router.get("")
+@router.get("", response_model=list[out.WaitingOut])
 async def waiting(user: User = Depends(staff)):
     prune()
     return [
@@ -81,7 +92,7 @@ async def waiting(user: User = Depends(staff)):
     ]
 
 
-@router.post("")
+@router.post("", response_model=out.CallOut)
 async def start(body: Offer, user: User = Depends(customer), db: Session = Depends(get_db)):
     prune()
     if not body.consent:
@@ -94,7 +105,7 @@ async def start(body: Offer, user: User = Depends(customer), db: Session = Depen
     return {"id": key}
 
 
-@router.post("/{key}/claim")
+@router.post("/{key}/claim", response_model=out.SignalOut)
 async def claim(key: UUID, user: User = Depends(staff), db: Session = Depends(get_db)):
     prune()
     c = calls.get(key)
@@ -115,7 +126,7 @@ async def answer(key: UUID, body: Signal, user: User = Depends(staff)):
     call.offer = ""
 
 
-@router.get("/{key}")
+@router.get("/{key}", response_model=out.SignalOut | out.StatusOut)
 async def status(key: UUID, user: User = Depends(current_user)):
     call = participant(key, user)
     if user.user_id == call.customer:
@@ -134,7 +145,16 @@ async def end(key: UUID, user: User = Depends(current_user), db: Session = Depen
     record(db, key, user, "END_CALL")
 
 
-@router.post("/{key}/sample", status_code=204)
+@router.post(
+    "/{key}/sample",
+    status_code=204,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        }
+    },
+)
 async def sample(key: UUID, request: Request, user: User = Depends(customer), db: Session = Depends(get_db)):
     call = participant(key, user)
     if call.customer != user.user_id or not call.answer:

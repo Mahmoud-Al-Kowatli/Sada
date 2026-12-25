@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     session_days: int = 7
     reauth_minutes: int = 5
+    redis_inbox: bool = False
     redis_limits: bool = False
     delivery_url: str | None = None
     delivery_token: str | None = None
@@ -52,6 +53,10 @@ class Settings(BaseSettings):
     # Sada AI service
     ai_service_url: str = "http://localhost:8100"
     ai_timeout_seconds: float = 8.0
+    media_url: str | None = None
+    media_internal_url: str | None = None
+    media_key: str | None = None
+    media_secret: str | None = None
 
     # Audio upload constraints (UC-02)
     audio_max_bytes: int = 10 * 1024 * 1024
@@ -82,6 +87,21 @@ class Settings(BaseSettings):
             or min(self.pool_overflow, self.reconciliation_hours) < 0
         ):
             raise ValueError("Invalid session, scheduling or pool configuration")
+        if self.media_url and (
+            not self.media_key
+            or not self.media_secret
+            or len(self.media_secret) < 32
+            or not self.media_url.startswith(("ws://", "wss://"))
+            or (
+                self.environment == "production"
+                and (
+                    not self.media_url.startswith("wss://")
+                    or self.media_secret.startswith("dev-only-")
+                    or self.media_secret == self.jwt_secret
+                )
+            )
+        ):
+            raise ValueError("Configure a dedicated media key, secret and secure URL")
         if self.webhook_url and not self.webhook_secret:
             raise ValueError("Set SADA_WEBHOOK_SECRET to enable webhook delivery")
         if self.delivery_url and (not self.delivery_url.startswith("https://") or not self.delivery_token):

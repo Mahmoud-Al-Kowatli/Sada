@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import schemas as out
 from app.api.deps import require_permission
 from app.core.config import get_settings
 from app.core.db import get_db
@@ -47,6 +48,6 @@ async def receive(request: Request, x_sada_signature: str = Header(""), db: Sess
             raise HTTPException(409) from None
 
 
-@router.get("/admin/receipts")
+@router.get("/admin/receipts", response_model=list[out.WebhookOut])
 def receipts(user: User = Depends(require_permission("security.view")), db: Session = Depends(get_db)):
     return list(db.scalars(select(Receipt).order_by(Receipt.received_at.desc()).limit(100)))

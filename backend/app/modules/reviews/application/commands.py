@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models import AudioFile, BankAccount, ReviewCase, SupportTicket, Transfer, User
 from app.modules.ledger.application import posting as ledger
+from app.modules.notifications.application import dispatch as inbox
 from app.modules.reviews.domain.policy import CaseError as CaseError
 from app.modules.reviews.domain.policy import validate_decision
 from app.modules.support.domain.instructions import validate_instruction
@@ -34,6 +35,7 @@ def claim_submission(db: Session, ticket_id: UUID, reviewer: User) -> ReviewCase
     db.add(case)
     db.flush()
     append_audit(db, event_type="OPEN_CASE", entity_type="REVIEW_CASE", entity_id=case.case_id)
+    inbox.review(db, ticket, case)
     return claim_case(db, case, reviewer)
 
 
@@ -153,6 +155,11 @@ def decide_case(db: Session, case: ReviewCase, reviewer: User, decision: str, ra
             if decision == "ACCEPTED":
                 _apply_instruction(db, ticket, reviewer, rationale)
             ticket.status = "APPROVED" if decision == "ACCEPTED" else "REJECTED"
+            inbox.ticket(db, ticket, ticket.status)
+            if decision == "ACCEPTED" and ticket.request_type != "RELEASE_HELD":
+                inbox.ticket(
+                    db, ticket, "LIMIT_CHANGED" if ticket.request_type == "RAISE_LIMIT" else "CONTACT_CHANGED"
+                )
             # retention policy: the retained copy is deleted once the human decision is recorded
             for audio in db.execute(
                 select(AudioFile).where(AudioFile.ticket_id == ticket.ticket_id)

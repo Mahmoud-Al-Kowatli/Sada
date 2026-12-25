@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 
+from app import schemas as out
 from app.api.deps import current_user
 from app.core.config import get_settings
 from app.core.db import get_db
@@ -111,7 +112,7 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
     return queries.profile(db, user)
 
 
-@router.get("/sessions")
+@router.get("/sessions", response_model=list[out.DeviceOut])
 def devices(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     return queries.devices(db, user, request.state.device.session_id)
 
@@ -161,7 +162,7 @@ def reauth(
     commands.reauthenticate(db, user, request.state.device, body.password, body.totp)
 
 
-@router.post("/totp/enroll")
+@router.post("/totp/enroll", response_model=out.EnrollmentOut)
 def enroll(body: Password, user: User = Depends(current_user), db: Session = Depends(get_db)):
     return commands.enroll(db, user, body.password)
 
@@ -182,7 +183,7 @@ def disable(
     clear(response)
 
 
-@router.post("/email/request", status_code=202)
+@router.post("/email/request", response_model=out.AcceptedOut, status_code=202)
 def request_verification(user: User = Depends(current_user), db: Session = Depends(get_db)):
     commands.request_email(db, user.email, "VERIFY")
     return {"accepted": True}
@@ -194,7 +195,7 @@ def verify(body: EmailProof, request: Request, db: Session = Depends(get_db)):
     commands.redeem(db, body.token, None, None)
 
 
-@router.post("/password/forgot", status_code=202)
+@router.post("/password/forgot", response_model=out.AcceptedOut, status_code=202)
 def forgot(body: Email, request: Request, db: Session = Depends(get_db)):
     throttle("forgot", ip(request), 10, 900)
     try:

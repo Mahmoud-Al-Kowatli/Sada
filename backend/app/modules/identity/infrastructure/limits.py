@@ -6,7 +6,9 @@ import time
 from functools import lru_cache
 
 from redis import Redis
+from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
+from redis.retry import Retry
 
 from app.core.config import get_settings
 from app.shared.domain.exceptions import DomainError
@@ -17,7 +19,7 @@ _lock = threading.Lock()
 
 @lru_cache(maxsize=2)
 def client(url: str) -> Redis:
-    return Redis.from_url(url, socket_timeout=2, socket_connect_timeout=2)
+    return Redis.from_url(url, socket_timeout=2, socket_connect_timeout=2, retry=Retry(NoBackoff(), 0))
 
 
 def throttle(bucket: str, subject: str, maximum: int, seconds: int = 60) -> int:

@@ -13,6 +13,8 @@ Design notes that matter when reading the diagram:
 
 from app.models import banking as banking
 from app.models import identity as identity
+from app.models import media as media
+from app.models import notifications as notifications
 from app.models.entities import (  # noqa: F401
     AudioAssessment,
     AudioFile,

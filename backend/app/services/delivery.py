@@ -3,7 +3,7 @@
 import datetime as dt
 import hmac
 import json
-from uuid import UUID
+from uuid import UUID, uuid5
 
 import httpx
 from cryptography.fernet import InvalidToken
@@ -11,7 +11,9 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal
+from app.core.middleware import log_event
 from app.models import AudioAssessment, AudioFile, Delivery, SupportTicket
+from app.modules.notifications.application import dispatch as inbox
 from app.modules.support.application import commands as tickets
 from app.services import ai_client
 from app.shared.infrastructure.unit_of_work import unit_of_work
@@ -73,23 +75,44 @@ def process(event_id: UUID):
         if not event:
             return
         event.attempts += 1
-        success = assess(db, event) if event.kind == "assess" else dispatch(event)
+        success = False
+        reason = "SCORER_UNAVAILABLE" if event.kind == "assess" else "WEBHOOK_UNAVAILABLE"
+        try:
+            with db.begin_nested():
+                success = assess(db, event) if event.kind == "assess" else dispatch(event)
+        except Exception as exc:
+            # The savepoint rolls back partial assessment data. Never persist payloads or exception text.
+            reason = "HANDLER_ERROR"
+            log_event("job_exception", kind=event.kind, reason=type(exc).__name__)
+        event.updated_at = dt.datetime.now(dt.UTC)
+        event.failure = None if success else reason
         if success:
             event.state = "DELIVERED"
         elif event.attempts >= 4:
             event.state = "FAILED"
+            inbox.broadcast(
+                db, "JOB_FAILED", event.event_id, source=uuid5(event.event_id, str(event.retries))
+            )
         else:
-            event.due_at = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=2**event.attempts)
+            event.due_at = event.updated_at + dt.timedelta(seconds=2**event.attempts)
+        log_event("job_attempt", kind=event.kind, state=event.state, attempt=event.attempts)
+
+
+def due_ids():
+    with SessionLocal() as db:
+        return list(
+            db.scalars(
+                select(Delivery.event_id)
+                .where(Delivery.state == "PENDING", Delivery.due_at <= dt.datetime.now(dt.UTC))
+                .order_by(Delivery.due_at, Delivery.event_id)
+                .with_for_update(skip_locked=True)
+                .limit(100)
+            )
+        )
 
 
 def refill(redis):
-    with SessionLocal() as db:
-        due = db.scalars(
-            select(Delivery.event_id)
-            .where(Delivery.state == "PENDING", Delivery.due_at <= dt.datetime.now(dt.timezone.utc))
-            .order_by(Delivery.due_at)
-            .limit(100)
-        ).all()
+    due = due_ids()
     if due:
         redis.sadd(QUEUE, *(str(key) for key in due))
 

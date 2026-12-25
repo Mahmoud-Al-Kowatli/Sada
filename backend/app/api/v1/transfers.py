@@ -25,7 +25,9 @@ def transfer_precheck(
     )
 
 
-@router.post("", response_model=TransferOut)
+@router.post(
+    "", response_model=TransferOut, responses={202: {"model": TransferOut, "description": "Held for review"}}
+)
 def transfer_execute(
     body: TransferExecuteIn,
     response: Response,
