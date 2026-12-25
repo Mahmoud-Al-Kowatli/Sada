@@ -51,17 +51,21 @@ test('mobile transfer, incorrect OTP, claim, settlement and notification', async
   await page.getByText('استلام الحالة', { exact: true }).click()
   await page.locator('textarea').fill('تم التحقق مع العميل')
   await page.getByText('قبول', { exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'تأكيد', exact: true }).click()
   await expect(page.getByRole('row').filter({ hasText: ref })).toContainText('ACCEPTED')
   await logout(page)
   await login(page, ...customer)
   await page.getByText('الإشعارات', { exact: true }).click()
-  await expect(page.locator('.update').filter({ hasText: ref })).toContainText('COMPLETED')
+  const events = page.locator('.update').filter({ hasText: ref })
+  await expect(events).toHaveCount(2)
+  await expect(events.first()).toContainText('COMPLETED')
+  await expect(events.last()).toContainText('HELD')
 })
 test('record mono PCM, submit while AI is offline, listen, approve and check account', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await login(page, ...customer)
   await page.goto('/support/new')
-  await page.locator('input[type=number]').fill('30000')
+  await page.getByLabel('الحد اليومي المطلوب بالريال').fill('30000')
   await page.getByLabel('وصف الطلب').fill('طلب رفع الحد اليومي')
   await page.getByText('بدء التسجيل').click()
   const stop = page.getByRole('button', { name: /إيقاف التسجيل/ })
@@ -72,7 +76,7 @@ test('record mono PCM, submit while AI is offline, listen, approve and check acc
   await expect(audio).toBeVisible()
   await fits(page)
   const info = await audio.evaluate(async (el) => {
-    const view = new DataView(await (await fetch(el.src)).arrayBuffer())
+    const view = new DataView(await (await fetch((el as HTMLAudioElement).src)).arrayBuffer())
     return [
       view.getUint16(20, true),
       view.getUint16(22, true),
@@ -94,6 +98,7 @@ test('record mono PCM, submit while AI is offline, listen, approve and check acc
   await expect(page.locator('audio')).toBeVisible()
   await page.locator('textarea').fill('تم التحقق من التفاصيل')
   await page.getByText('قبول', { exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'تأكيد', exact: true }).click()
   await expect(page.getByRole('row').filter({ hasText: ref })).toContainText('ACCEPTED')
   await logout(page)
   await login(page, ...customer)
@@ -121,6 +126,7 @@ test('administrator settings, users, audit filters, ledger reversal and model ex
   const form = page.locator('form').filter({ hasText: 'عتبة المراجعة الصوتية' })
   await form.locator('input').fill('0.6')
   await form.getByRole('button').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'تأكيد', exact: true }).click()
   await expect(page.getByText(/تم الحفظ/)).toBeVisible()
   await page.getByText('المستخدمون والصلاحيات').click()
   await expect(page.getByText(customer[0])).toBeVisible()
@@ -128,8 +134,8 @@ test('administrator settings, users, audit filters, ledger reversal and model ex
   await page.locator('select').selectOption('UPDATE_SETTING')
   await expect(page.locator('tbody')).toContainText('UPDATE_SETTING')
   await page.getByText('دفتر الأستاذ', { exact: true }).click()
-  page.once('dialog', (d) => d.accept())
   await page.getByRole('row').filter({ hasText: '25.00' }).getByRole('button').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'تأكيد', exact: true }).click()
   await expect(page.getByText('تم العكس')).toBeVisible()
   await page.getByText('تقييم النماذج', { exact: true }).click()
   await expect(page.locator('tbody')).toContainText('12.50%')
@@ -141,6 +147,8 @@ test('administrator settings, users, audit filters, ledger reversal and model ex
   await logout(page)
   await login(page, ...customer)
   await expect(page.getByRole('row').filter({ hasText: ref })).toContainText('REVERSED')
+  await page.goto('/statements')
+  await expect(page.getByRole('row').filter({ hasText: ref })).toHaveCount(2)
 })
 
 test('customer and reviewer keep a WebRTC call connected while scoring is offline', async ({
@@ -161,7 +169,9 @@ test('customer and reviewer keep a WebRTC call connected while scoring is offlin
     expect(
       await agent
         .locator('audio')
-        .evaluate((el) => (el.srcObject as MediaStream)?.getAudioTracks()[0].readyState),
+        .evaluate(
+          (el) => ((el as HTMLAudioElement).srcObject as MediaStream)?.getAudioTracks()[0].readyState,
+        ),
     ).toBe('live')
     await agent.getByText('إنهاء المكالمة').click()
     await expect(page.getByText('انتهت المكالمة')).toBeVisible()
@@ -175,7 +185,8 @@ test('registration, password reauthentication and session rotation', async ({ pa
   await page.goto('/register')
   await page.locator('form input').first().fill('اختبار المستخدم')
   await page.locator('[type=email]').fill(email)
-  await page.locator('[type=password]').fill('DemoPass#123')
+  await page.locator('[name=password]').fill('DemoPass#123')
+  await page.locator('[name=confirm]').fill('DemoPass#123')
   await page.getByRole('checkbox').check()
   await page.getByRole('button', { name: 'إنشاء حساب شخصي' }).click()
   await page.getByRole('link', { name: 'ملفي' }).click()
