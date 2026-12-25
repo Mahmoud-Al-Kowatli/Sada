@@ -1,29 +1,67 @@
-"""Tests run against an in-memory SQLite database and a fake Sada AI client."""
+"""Run the workflow suite on SQLite or in a disposable PostgreSQL schema."""
+
 import os
+import uuid
 from decimal import Decimal
 
 os.environ["SADA_DATABASE_URL"] = "sqlite://"
 os.environ["SADA_ENVIRONMENT"] = "test"
-os.environ["SADA_EVIDENCE_DIR"] = "./var/test-evidence"
+os.environ["SADA_OTP_DEV_ECHO"] = "true"
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.pool import StaticPool
 
 from app.core import db as dbmod
+from app.core.config import get_settings
 from app.core.db import Base
 from app.core.security import hash_password
 from app.main import app
 from app.models import BankAccount, Role, User, UserRole
 
-# single shared in-memory connection for the whole test session
-dbmod.engine = dbmod.create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-dbmod.SessionLocal.configure(bind=dbmod.engine)
+
+@pytest.fixture(scope="session")
+def test_db(tmp_path_factory):
+    settings = get_settings()
+    settings.evidence_dir = str(tmp_path_factory.mktemp("evidence"))
+    original = dbmod.engine
+    url = os.getenv("SADA_TEST_POSTGRES_URL")
+    if url:
+        if make_url(url).get_backend_name() != "postgresql":
+            raise ValueError("SADA_TEST_POSTGRES_URL must point to a test PostgreSQL instance")
+        schema = "sada_test_" + uuid.uuid4().hex
+        engine = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
+        with engine.begin() as conn:
+            conn.execute(text(f"CREATE SCHEMA {schema}"))
+            if conn.scalar(text("SELECT current_schema()")) != schema:
+                raise RuntimeError("PostgreSQL test schema isolation failed")
+    else:
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    dbmod.engine = engine
+    dbmod.SessionLocal.configure(bind=engine)
+    try:
+        yield engine
+    finally:
+        dbmod.SessionLocal.configure(bind=original)
+        dbmod.engine = original
+        if url:
+            with engine.begin() as conn:
+                conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+        engine.dispose()
 
 
 @pytest.fixture(autouse=True)
-def fresh_db():
+def fresh_db(request):
+    if request.path.parent.name == "unit":
+        yield
+        return
+    from app.modules.identity.infrastructure import delivery, limits
+
+    limits._local.clear()
+    delivery.local.messages.clear()
+    request.getfixturevalue("test_db")
     Base.metadata.drop_all(dbmod.engine)
     Base.metadata.create_all(dbmod.engine)
     db = dbmod.SessionLocal()
@@ -39,7 +77,15 @@ def fresh_db():
         db.flush()
         db.add(UserRole(user_id=u.user_id, role_id=roles[role].role_id))
         if acc_no:
-            db.add(BankAccount(customer_id=u.user_id, account_number=acc_no, available_balance=Decimal(avail), frozen_balance=Decimal(frozen), daily_limit=Decimal("20000")))
+            db.add(
+                BankAccount(
+                    customer_id=u.user_id,
+                    account_number=acc_no,
+                    available_balance=Decimal(avail),
+                    frozen_balance=Decimal(frozen),
+                    daily_limit=Decimal("20000"),
+                )
+            )
         return u
 
     mk("أحمد", "ahmad@example.com", "Customer#2026", "CUSTOMER", "100029485612", "24850.00", "0")
@@ -80,11 +126,20 @@ def admin(client):
 @pytest.fixture
 def fake_ai(monkeypatch):
     """Control the AI result from a test: fake_ai(score=0.9) or fake_ai(status='UNAVAILABLE')."""
-    from app.services import ai_client, tickets
+    from app.modules.support.application import commands as tickets
+    from app.services import ai_client
 
     def _set(status="COMPLETED", score=0.2, quality="SUFFICIENT"):
         def _assess(file_bytes, filename, reference):
-            return ai_client.AiAssessment(status, Decimal(str(score)) if status == "COMPLETED" else None, Decimal("0.65"), quality, "stub-test", 5)
+            return ai_client.AiAssessment(
+                status,
+                Decimal(str(score)) if status == "COMPLETED" else None,
+                Decimal("0.65"),
+                quality,
+                "stub-test",
+                5,
+            )
+
         monkeypatch.setattr(tickets.ai_client, "assess_audio", _assess)
 
     return _set
@@ -96,5 +151,13 @@ def wav_bytes(seconds: float = 4.0, rate: int = 16000) -> bytes:
 
     n = int(seconds * rate)
     data = b"\x00\x00" * n
-    header = b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVE" + b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16) + b"data" + struct.pack("<I", len(data))
+    header = (
+        b"RIFF"
+        + struct.pack("<I", 36 + len(data))
+        + b"WAVE"
+        + b"fmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+        + b"data"
+        + struct.pack("<I", len(data))
+    )
     return header + data

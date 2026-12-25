@@ -1,4 +1,5 @@
 """Pydantic request/response models (the API contract)."""
+
 import datetime as dt
 import uuid
 from decimal import Decimal
@@ -20,18 +21,34 @@ class RegisterIn(BaseModel):
         return v
 
 
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def strong(cls, v: str) -> str:
+        return RegisterIn.password_strength(v)
+
+
 class LoginIn(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=128)
+    totp: str | None = Field(None, pattern="^[0-9]{6}$")
 
 
 class TokenOut(BaseModel):
     access_token: str
+    refresh_token: str | None = None
     token_type: str = "bearer"
     roles: list[str]
 
 
 class UserOut(BaseModel):
+    email_verified: bool = False
+    mfa_enabled: bool = False
+    permissions: list[str] = []
+    contact_phone: str | None
     user_id: uuid.UUID
     full_name: str
     email: str
@@ -61,6 +78,7 @@ class TransferPrecheckIn(BaseModel):
 
 
 class TransferPrecheckOut(BaseModel):
+    duplicate_warning: bool = False
     ok: bool
     destination_name: str
     otp_id: uuid.UUID
@@ -73,6 +91,8 @@ class TransferExecuteIn(TransferPrecheckIn):
 
 
 class TransferOut(BaseModel):
+    source_account_number: str
+    source_name: str
     transfer_id: uuid.UUID
     reference: str
     amount: Decimal
@@ -88,6 +108,10 @@ class TransferOut(BaseModel):
 
 # ---------------------------------------------------------------- tickets ---
 class TicketOut(BaseModel):
+    requested_limit: Decimal | None
+    requested_phone: str | None
+    related_transfer_id: uuid.UUID | None
+    consent_at: dt.datetime | None
     ticket_id: uuid.UUID
     reference: str
     request_type: str

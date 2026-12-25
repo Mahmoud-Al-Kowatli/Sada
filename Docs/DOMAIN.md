@@ -1,31 +1,40 @@
 # Domain model and business rules
 
-## Entities (ERD → `backend/app/models/entities.py`)
+## Core entities and operational records
 | Table | Purpose | Notes |
 |---|---|---|
 | USER | customers and staff | email UQ, `password_hash` (Argon2id), status ACTIVE/SUSPENDED |
 | ROLE / USER_ROLE | RBAC | CUSTOMER, REVIEW_EMPLOYEE, SYSTEM_ADMIN; composite PK on USER_ROLE |
-| OTP_CHALLENGE | simulated OTP | `challenge_hash`, `expires_at`, status PENDING/USED/EXPIRED |
+| OTP_CHALLENGE | bound transfer verification | `challenge_hash`, `expires_at`, status PENDING/USED/EXPIRED/LOCKED/REVOKED |
 | BANK_ACCOUNT | customer account | `available_balance`, `frozen_balance`, `daily_limit`, `account_number` UQ. ERD marks `customer_id` UQ (one account per customer); **not enforced** because the proposal promises multi-currency accounts — decide and align ERD or proposal |
 | LEDGER_TRANSACTION | accounting header | `transaction_type` TRANSFER/DEPOSIT/WITHDRAWAL/REVERSAL, `reversal_of_id` self-FK UQ, `transfer_id` nullable |
 | LEDGER_ENTRY | accounting lines | DEBIT/CREDIT, amount > 0; a transaction has ≥ 2 balanced entries |
-| TRANSFER | customer-facing request | `reference` TRF-…, source/destination FKs, status HELD/COMPLETED/CANCELLED |
+| TRANSFER | customer-facing request | `reference` TRF-…, source/destination FKs, status HELD/COMPLETED/CANCELLED/REVERSED |
 | SUPPORT_TICKET | sensitive request | `request_type`, status SUBMITTED/PENDING_REVIEW/APPROVED/REJECTED, optional `related_transfer_id` |
 | AUDIO_FILE | metadata of the voice confirmation | `storage_reference` to encrypted file, `review_copy_status` RETAINED/DELETED, `retention_expires_at` |
 | AUDIO_ASSESSMENT | result from Sada AI | status COMPLETED/INSUFFICIENT_QUALITY/INVALID_AUDIO/UNAVAILABLE, `spoof_score`, `threshold`, `model_version` |
 | REVIEW_CASE | human review | exactly one of `ticket_id`/`transfer_id`; status OPEN/IN_REVIEW/ACCEPTED/REJECTED; `triggered_rules`, reviewer, decision, rationale |
 | SYSTEM_SETTING | runtime config | key/value, `updated_by`; defaults in `settings_store.DEFAULTS` |
 | AUDIT_LOG | append-only events | polymorphic `entity_type`+`entity_id`, `actor_user_id` nullable (system) |
+| OPENING_BALANCE | opening total and pre-existing frozen amount | existing accounts start as INFERRED |
+| BENEFICIARY | named destination | unique per customer and destination |
+| IDEMPOTENCY_RECORD | fingerprint and committed response | primary key on customer and retry key |
+| RECONCILIATION_RUN / RECONCILIATION_ISSUE | snapshot checks and discrepancies | reporting only |
+| USER_SESSION / REFRESH_TOKEN | device, expiry, revocation and rotation | token digests |
+| CREDENTIALS / EMAIL_CHALLENGE | verification and TOTP | encrypted authenticator secret and single-use challenge digests |
+| PERMISSION / ROLE_PERMISSION | explicit grants | checked on requests |
+| SECURITY_EVENT | security activity | admin access through security.view |
+| DELIVERY / WEBHOOK_RECEIPT | durable work and simulator receipts | Redis carries work identifiers |
 
 ## Money rules
 - Double-entry: `sum(DEBIT) == sum(CREDIT) > 0` per transaction, checked before any balance update.
 - Debits are applied before credits so an overdraw fails before anything is written.
 - `available_balance ≥ 0` and `frozen_balance ≥ 0` are DB CHECK constraints.
-- Daily limit counts today's COMPLETED + HELD transfers from the source account.
+- Daily limit counts COMPLETED and HELD transfers created on the configured business day for the source account. The default time zone is UTC.
 - Precheck errors are advisory and fast (422); the authoritative check is under row locks in the ledger.
 - Reversal: `reverse_transaction(tx)` posts the mirrored entries as a new REVERSAL transaction; a transaction can be reversed once.
 
-## Risk Engine (`services/risk.py`)
+## Risk Engine (`modules/risk/domain/policies.py`)
 Decision = MANUAL_REVIEW when composite score ≥ 0.5, else PASS. Rules and weights:
 
 Transfers: `LARGE_AMOUNT` (amount ≥ `risk.large_amount_review`, +0.5) · `NEW_DESTINATION` (no prior completed transfer to that account and amount ≥ `risk.new_destination_review_amount`, +0.3) · `REPEATED_ATTEMPTS` (≥ N transfers in M minutes, +0.3).
@@ -42,7 +51,8 @@ Design intent: with ~1 fraud attempt per several hundred calls, the detector mus
 TRANSFER:      (create) ─PASS─▶ COMPLETED
                (create) ─MANUAL_REVIEW─▶ HELD ─accept─▶ COMPLETED
                                           HELD ─reject─▶ CANCELLED
-SUPPORT_TICKET: SUBMITTED | PENDING_REVIEW ─accept─▶ APPROVED / ─reject─▶ REJECTED
+               COMPLETED ─reverse─▶ REVERSED
+SUPPORT_TICKET: ASSESSING → SUBMITTED | PENDING_REVIEW ─accept─▶ APPROVED / ─reject─▶ REJECTED
 REVIEW_CASE:    OPEN ─claim─▶ IN_REVIEW ─decision(rationale ≥ 5 chars)─▶ ACCEPTED | REJECTED
 AUDIO_FILE:     RETAINED ─case decided or retention expired─▶ DELETED
 OTP_CHALLENGE:  PENDING ─verify ok─▶ USED ; ─ttl 300 s─▶ EXPIRED

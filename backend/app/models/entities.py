@@ -9,11 +9,10 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     Numeric,
+    PrimaryKeyConstraint,
     String,
     Text,
-    UniqueConstraint,
     Uuid,
-    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -35,6 +34,8 @@ class User(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
     full_name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(150), unique=True, index=True)
+    contact_phone: Mapped[str | None] = mapped_column(String(16))
+    session_version: Mapped[int] = mapped_column(Integer, server_default="0")
     password_hash: Mapped[str] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(20), default="ACTIVE")  # ACTIVE | SUSPENDED
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -66,6 +67,7 @@ class OtpChallenge(Base):
 
     otp_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user.user_id"), index=True)
+    failed_attempts: Mapped[int] = mapped_column(Integer, server_default="0")
     challenge_hash: Mapped[str] = mapped_column(String(255))
     purpose: Mapped[str] = mapped_column(String(40), default="TRANSFER")
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
@@ -138,7 +140,9 @@ class Transfer(Base):
     transfer_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
     reference: Mapped[str] = mapped_column(String(24), unique=True)  # e.g. TRF-2026-10483 (shown in the UI)
     source_account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bank_account.account_id"), index=True)
-    destination_account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bank_account.account_id"), index=True)
+    destination_account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("bank_account.account_id"), index=True
+    )
     initiated_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("user.user_id"))
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     note: Mapped[str | None] = mapped_column(String(140), nullable=True)
@@ -160,7 +164,12 @@ class SupportTicket(Base):
     reference: Mapped[str] = mapped_column(String(24), unique=True)  # TKT-2026-00852
     customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user.user_id"), index=True)
     account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bank_account.account_id"))
-    related_transfer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("transfer.transfer_id"), nullable=True)
+    requested_phone: Mapped[str | None] = mapped_column(String(16))
+    requested_limit: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    consent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    related_transfer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("transfer.transfer_id"), nullable=True
+    )
     request_type: Mapped[str] = mapped_column(String(50))  # RAISE_LIMIT | RELEASE_HELD | UPDATE_CONTACT
     description: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(30))  # SUBMITTED | PENDING_REVIEW | APPROVED | REJECTED
@@ -185,9 +194,13 @@ class AudioFile(Base):
 class AudioAssessment(Base):
     __tablename__ = "audio_assessment"
 
+    external_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    window_index: Mapped[int | None] = mapped_column(Integer)
     assessment_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
     audio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("audio_file.audio_id"), index=True)
-    status: Mapped[str] = mapped_column(String(30))  # COMPLETED | INSUFFICIENT_QUALITY | INVALID_AUDIO | UNAVAILABLE
+    status: Mapped[str] = mapped_column(
+        String(30)
+    )  # COMPLETED | INSUFFICIENT_QUALITY | INVALID_AUDIO | UNAVAILABLE
     spoof_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
     threshold: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
     quality_status: Mapped[str] = mapped_column(String(30))
@@ -243,4 +256,25 @@ class AuditLog(Base):
     event_details: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
-    __table_args__ = (UniqueConstraint("audit_id", name="uq_audit_id"),)
+    # PostgreSQL already uses this name for the PK created by revision 0001.
+    __table_args__ = (PrimaryKeyConstraint(name="uq_audit_id"),)
+
+
+class Delivery(Base):
+    """Transactional outbox. Redis carries only the delivery UUID."""
+
+    __tablename__ = "delivery"
+    event_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    kind: Mapped[str] = mapped_column(String(40))
+    subject_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    state: Mapped[str] = mapped_column(String(12), default="PENDING", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    due_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Receipt(Base):
+    __tablename__ = "webhook_receipt"
+    event_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    subject_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    received_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
