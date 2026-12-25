@@ -63,3 +63,7 @@ REGISTER, LOGIN, CREATE_HOLD, POST_LEDGER, RELEASE_HOLD, CANCEL_HOLD, SUBMIT_SEN
 
 ## Demo data (`scripts/seed.py`)
 Ahmad Al-Mansouri (customer, 100029485612, available 24,850 / frozen 5,000 / limit 20,000) · Noura Al-Otaibi (100058329017) · Khaled Al-Salem (100071234455) · Maryam Al-Qahtani (REVIEW_EMPLOYEE) · Abdullah Al-Shehri (SYSTEM_ADMIN + REVIEW_EMPLOYEE). Currency SAR as in the Figma kit (open question: SYP?).
+
+## Phase 3.6
+
+Beneficiary is a private owner-to-account alias. It grants no trust or payment authority. Statement is an owner-scoped projection of posted entries. Notification stores a unique recipient and event pair plus mutable read state. Opening balances and posted entries remain the source of truth.
