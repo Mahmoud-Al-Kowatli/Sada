@@ -1,0 +1,119 @@
+{
+  "DELETE /api/v1/calls/{key}": [
+    "204"
+  ],
+  "GET /api/v1/accounts": [
+    "200"
+  ],
+  "GET /api/v1/accounts/lookup/{account_number}": [
+    "200"
+  ],
+  "GET /api/v1/accounts/{account_id}/transfers": [
+    "200"
+  ],
+  "GET /api/v1/admin/audit": [
+    "200"
+  ],
+  "GET /api/v1/admin/ledger": [
+    "200"
+  ],
+  "GET /api/v1/admin/model-reports": [
+    "200"
+  ],
+  "GET /api/v1/admin/receipts": [
+    "200"
+  ],
+  "GET /api/v1/admin/settings": [
+    "200"
+  ],
+  "GET /api/v1/admin/stats": [
+    "200"
+  ],
+  "GET /api/v1/admin/users": [
+    "200"
+  ],
+  "GET /api/v1/auth/me": [
+    "200"
+  ],
+  "GET /api/v1/calls": [
+    "200"
+  ],
+  "GET /api/v1/calls/{key}": [
+    "200"
+  ],
+  "GET /api/v1/cases": [
+    "200"
+  ],
+  "GET /api/v1/cases/submitted": [
+    "200"
+  ],
+  "GET /api/v1/cases/{case_id}": [
+    "200"
+  ],
+  "GET /api/v1/cases/{case_id}/audio": [
+    "200"
+  ],
+  "GET /api/v1/cases/{case_id}/heatmap": [
+    "200"
+  ],
+  "GET /api/v1/tickets": [
+    "200"
+  ],
+  "GET /api/v1/tickets/{ticket_id}": [
+    "200"
+  ],
+  "GET /health": [
+    "200"
+  ],
+  "POST /api/v1/admin/ledger/{ledger_tx_id}/reverse": [
+    "200"
+  ],
+  "POST /api/v1/auth/login": [
+    "200"
+  ],
+  "POST /api/v1/auth/register": [
+    "201"
+  ],
+  "POST /api/v1/calls": [
+    "200"
+  ],
+  "POST /api/v1/calls/{key}/answer": [
+    "204"
+  ],
+  "POST /api/v1/calls/{key}/claim": [
+    "200"
+  ],
+  "POST /api/v1/calls/{key}/sample": [
+    "204"
+  ],
+  "POST /api/v1/cases/submitted/{ticket_id}/claim": [
+    "200"
+  ],
+  "POST /api/v1/cases/{case_id}/claim": [
+    "200"
+  ],
+  "POST /api/v1/cases/{case_id}/decision": [
+    "200"
+  ],
+  "POST /api/v1/simulator/events": [
+    "204"
+  ],
+  "POST /api/v1/tickets": [
+    "201"
+  ],
+  "POST /api/v1/transfers": [
+    "200"
+  ],
+  "POST /api/v1/transfers/precheck": [
+    "200"
+  ],
+  "PUT /api/v1/admin/settings": [
+    "200"
+  ],
+  "PUT /api/v1/admin/users/{user_id}/roles": [
+    "200"
+  ],
+  "PUT /api/v1/auth/password": [
+    "204"
+  ]
+}
