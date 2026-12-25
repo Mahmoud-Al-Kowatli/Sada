@@ -20,6 +20,14 @@ dependencies = [
     "pyotp>=2.12.5",
     "reportlab>=5.2.0",
     "tzdata>=2026.6",
+    "arabic-reshaper>=3.1.0",
+    "python-bidi>=0.6.12",
+]
+
+[project.optional-dependencies]
+media = [
+    "livekit>=1.4.0",
+    "livekit-api>=2.1.0",
 ]
 
 [dependency-groups]
