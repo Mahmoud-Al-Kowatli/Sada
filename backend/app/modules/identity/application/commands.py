@@ -4,6 +4,7 @@ import hashlib
 import secrets
 import time
 from decimal import Decimal
+from uuid import uuid4
 
 import pyotp
 from cryptography.fernet import Fernet, InvalidToken
@@ -18,6 +19,7 @@ from app.models.identity import Credentials, Device, EmailChallenge, SecurityEve
 from app.modules.identity.application import sessions
 from app.modules.identity.infrastructure.delivery import gateway
 from app.modules.identity.infrastructure.limits import throttle
+from app.modules.notifications.application import dispatch as inbox
 from app.schemas import LoginIn, RegisterIn
 from app.services.audit import append_audit
 from app.services.settings_store import get_decimal
@@ -135,6 +137,7 @@ def change_password(db: Session, user: User, current: str, new: str) -> None:
             raise DomainError("PASSWORD_REUSED", "اختر كلمة مرور مختلفة")
         user.password_hash = hash_password(new)
         sessions.revoke_all(db, user)
+        inbox.notify(db, user.user_id, "PASSWORD_CHANGED", user.user_id, source=uuid4())
         append_audit(
             db,
             event_type="CHANGE_PASSWORD",
@@ -186,6 +189,9 @@ def toggle(db: Session, user: User, password: str, code: str, enable: bool) -> N
         ):
             raise DomainError("INVALID_ENROLLMENT", "طلب التفعيل غير صالح")
         factor(cred, code)
+        inbox.notify(
+            db, user.user_id, "MFA_ENABLED" if enable else "MFA_DISABLED", user.user_id, source=uuid4()
+        )
         cred.enabled = enable
         cred.enrollment_expires = None
         if not enable:
@@ -251,6 +257,7 @@ def redeem(db: Session, raw: str, new: str | None, code: str | None) -> None:
             if cred and cred.enabled:
                 throttle("reset-factor", str(uid), 6)
                 factor(cred, code)
+            inbox.notify(db, uid, "PASSWORD_RESET", uid, source=uuid4())
             user.password_hash = hash_password(new)
             sessions.revoke_all(db, user)
         else:

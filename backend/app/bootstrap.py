@@ -4,15 +4,33 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.v1 import accounts, admin, auth, banking, calls, cases, tickets, transfers, webhooks
+from app.api.v1 import (
+    accounts,
+    admin,
+    auth,
+    banking,
+    beneficiaries,
+    calls,
+    cases,
+    jobs,
+    media,
+    monitoring,
+    notifications,
+    statements,
+    tickets,
+    transfers,
+    webhooks,
+)
 from app.core import db
 from app.core.config import get_settings
 from app.core.exceptions import install_handlers
 from app.core.middleware import log_event, request_log
+from app.modules.identity.infrastructure.limits import client
 
 
 @asynccontextmanager
@@ -37,10 +55,26 @@ def create_app() -> FastAPI:
     )
     app.middleware("http")(request_log)
     install_handlers(app)
-    for module in (auth, accounts, transfers, tickets, cases, admin, webhooks, calls, banking):
+    for module in (
+        auth,
+        accounts,
+        transfers,
+        tickets,
+        cases,
+        admin,
+        webhooks,
+        calls,
+        banking,
+        beneficiaries,
+        jobs,
+        media,
+        monitoring,
+        notifications,
+        statements,
+    ):
         app.include_router(module.router, prefix="/api/v1")
 
-    @app.get("/health", response_model=None)
+    @app.get("/health", response_model=dict[str, str])
     def health() -> dict[str, str]:
         return {"status": "ok", "service": "sada-platform", "env": settings.environment}
 
@@ -51,6 +85,12 @@ def create_app() -> FastAPI:
         except SQLAlchemyError:
             log_event("database_unavailable")
             return JSONResponse({"status": "unavailable"}, status_code=503)
+        if settings.redis_limits:
+            try:
+                client(settings.redis_url).ping()
+            except RedisError:
+                log_event("redis_unavailable")
+                return JSONResponse({"status": "unavailable"}, status_code=503)
         return JSONResponse({"status": "ready"})
 
     return app

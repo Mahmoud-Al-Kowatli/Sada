@@ -3,13 +3,15 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import schemas as out
 from app.api.deps import require_permission
 from app.core.db import get_db
 from app.models import BankAccount, User
+from app.modules.accounts.application.beneficiaries import destination
 from app.modules.accounts.application.queries import date_bounds
+from app.modules.identity.infrastructure.limits import throttle
 from app.modules.transfers.application.queries import get_transfer_history
 from app.modules.transfers.application.queries import transfer_out as transfer_out
 from app.modules.transfers.application.settlement import _today_total
@@ -63,14 +65,11 @@ def account_transfers(
     )
 
 
-@router.get("/lookup/{account_number}")
+@router.get("/lookup/{account_number}", response_model=out.LookupOut)
 def lookup(account_number: str, user: User = Depends(customer_only), db: Session = Depends(get_db)):
     """Beneficiary name confirmation shown while typing the destination (UI: 'تم التحقق من الحساب')."""
-    acc = db.execute(
-        select(BankAccount).where(BankAccount.account_number == account_number)
-    ).scalar_one_or_none()
-    if acc is None:
-        raise HTTPException(404, {"code": "DESTINATION_NOT_FOUND", "message": "رقم حساب المستفيد غير موجود"})
+    throttle("recipient", str(user.user_id), 40)
+    acc = destination(db, user.user_id, account_number)
     owner = db.get(User, acc.customer_id)
     return {
         "account_number": acc.account_number,

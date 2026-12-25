@@ -1,0 +1,19 @@
+# Local media rehearsal. The client and monitor join from the host.
+services:
+  livekit:
+    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+    ports:
+      - "127.0.0.1:57880:7880"
+      - "127.0.0.1:57881:57881"
+      - "127.0.0.1:57882:57882/udp"
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          node_ip: 127.0.0.1
+          use_external_ip: false
+          tcp_port: 57881
+          udp_port: 57882
+        keys:
+          sada-local: dev-only-sada-livekit-check-0123456789
+    command: ["--bind","0.0.0.0"]

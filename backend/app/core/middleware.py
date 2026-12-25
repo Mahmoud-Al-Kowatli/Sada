@@ -8,6 +8,8 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import Request, Response
 
+from app.core.metrics import record
+
 logger = logging.getLogger("uvicorn.error.sada")
 
 
@@ -34,6 +36,7 @@ async def request_log(request: Request, call_next: Callable[[Request], Awaitable
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
     finally:
+        record(status, time.perf_counter() - started)
         route = request.scope.get("route")
         log_event(
             "request",

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import schemas as out
 from app.api.deps import require_permission
 from app.core.db import get_db
 from app.models import AuditLog, ReviewCase, Transfer, User
@@ -69,7 +70,7 @@ def queue(
     return queue_page(db, status, limit, offset)
 
 
-@router.get("/submitted")
+@router.get("/submitted", response_model=list[out.TicketOut])
 def submitted(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -155,7 +156,11 @@ def detail(case_id: uuid.UUID, user: User = Depends(reviewer), db: Session = Dep
     )
 
 
-@router.get("/{case_id}/heatmap")
+@router.get(
+    "/{case_id}/heatmap",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}}},
+)
 def heatmap(
     case_id: uuid.UUID,
     user: User = Depends(require_permission("evidence.read")),
@@ -181,7 +186,18 @@ def heatmap(
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
-@router.get("/{case_id}/audio")
+@router.get(
+    "/{case_id}/audio",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                mime: {"schema": {"type": "string", "format": "binary"}}
+                for mime in ("audio/wav", "audio/flac")
+            }
+        }
+    },
+)
 def audio(
     case_id: uuid.UUID,
     user: User = Depends(require_permission("evidence.read")),

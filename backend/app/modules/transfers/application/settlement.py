@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models import BankAccount, ReviewCase, Transfer, User
 from app.modules.ledger.application import posting as ledger
+from app.modules.notifications.application import dispatch as inbox
 from app.modules.risk.application.evaluate import evaluate_transfer
 from app.modules.transfers.domain.policies import TransferError as TransferError
 from app.modules.transfers.domain.policies import validate_funds
@@ -130,6 +131,10 @@ def execute_transfer(
             },
         )
         append_audit(db, event_type="OPEN_CASE", entity_type="REVIEW_CASE", entity_id=case.case_id)
+        inbox.transfer(db, transfer, "HELD")
+        inbox.broadcast(
+            db, "TRANSFER_REVIEW", case.case_id, exclude=customer.user_id, reference=case.reference
+        )
         return TransferOutcome(transfer, "HELD", risk.triggered_rules, case)
 
     # Risk passed: atomic execution through the ledger service
@@ -162,6 +167,7 @@ def execute_transfer(
         actor_user_id=customer.user_id,
         details={"reference": reference, "amount": str(amount)},
     )
+    inbox.transfer(db, transfer, "SENT")
     return TransferOutcome(transfer, "COMPLETED", risk.triggered_rules)
 
 
@@ -180,6 +186,7 @@ def settle_held_transfer(db: Session, transfer: Transfer, reviewer_id: uuid.UUID
         ],
     )
     transfer.status = "COMPLETED"
+    inbox.transfer(db, transfer, "SETTLED")
     transfer.completed_at = dt.datetime.now(dt.timezone.utc)
     append_audit(
         db,
@@ -197,6 +204,7 @@ def cancel_held_transfer(db: Session, transfer: Transfer, reviewer_id: uuid.UUID
         raise TransferError("NOT_HELD", "التحويل ليس بحالة معلّق")
     ledger.release_hold(db, transfer.source_account_id, transfer.amount)
     transfer.status = "CANCELLED"
+    inbox.transfer(db, transfer, "RELEASED")
     append_audit(
         db,
         event_type="CANCEL_HOLD",

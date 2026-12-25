@@ -270,6 +270,16 @@ class Delivery(Base):
     state: Mapped[str] = mapped_column(String(12), default="PENDING", index=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     due_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    retries: Mapped[int] = mapped_column(Integer, server_default="0")
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    failure: Mapped[str | None] = mapped_column(String(40))
+
+
+class WorkerHeartbeat(Base):
+    __tablename__ = "worker_heartbeat"
+    worker_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    seen_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    mode: Mapped[str] = mapped_column(String(16))
 
 
 class Receipt(Base):

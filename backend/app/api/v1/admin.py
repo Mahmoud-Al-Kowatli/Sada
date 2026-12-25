@@ -5,6 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from app import schemas as out
 from app.api.deps import require_permission
 from app.core.config import get_settings
 from app.core.db import get_db
@@ -38,12 +39,12 @@ def update_setting(
     return SettingsOut(settings=cfg.all_settings(db))
 
 
-@router.get("/stats")
+@router.get("/stats", response_model=dict[str, int])
 def stats(user: User = Depends(require_permission("cases.view")), db: Session = Depends(get_db)):
     return queries.stats(db)
 
 
-@router.get("/users")
+@router.get("/users", response_model=list[out.AdminUserOut])
 def users(
     search: str = Query("", max_length=200),
     limit: int = Query(100, ge=1, le=500),
@@ -54,7 +55,7 @@ def users(
     return queries.users(db, limit, offset, search)
 
 
-@router.put("/users/{user_id}/roles")
+@router.put("/users/{user_id}/roles", response_model=out.RolesOut)
 def set_roles(
     user_id: uuid.UUID,
     roles: list[str],
@@ -74,7 +75,7 @@ def audit(
     return queries.audit(db, limit, offset)
 
 
-@router.get("/ledger")
+@router.get("/ledger", response_model=list[out.LedgerOut])
 def ledger_view(
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
@@ -84,7 +85,7 @@ def ledger_view(
     return queries.ledger_view(db, limit, offset)
 
 
-@router.post("/ledger/{ledger_tx_id}/reverse")
+@router.post("/ledger/{ledger_tx_id}/reverse", response_model=out.ReversalOut)
 def reverse(
     ledger_tx_id: uuid.UUID,
     user: User = Depends(require_permission("ledger.reverse", recent=True)),
@@ -93,12 +94,12 @@ def reverse(
     return commands.reverse(db, user, ledger_tx_id)
 
 
-@router.get("/permissions")
+@router.get("/permissions", response_model=dict[str, list[str]])
 def permissions(user: User = Depends(require_permission("security.view")), db: Session = Depends(get_db)):
     return queries.permissions(db)
 
 
-@router.get("/security-events")
+@router.get("/security-events", response_model=list[out.SecurityEventOut])
 def events(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),

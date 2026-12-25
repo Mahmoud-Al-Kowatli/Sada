@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.models import BankAccount
 from app.models.banking import Beneficiary
+from app.modules.accounts.application.beneficiaries import destination
+from app.modules.notifications.application import dispatch as inbox
 from app.services.audit import append_audit
 from app.shared.domain.exceptions import DomainError
 from app.shared.infrastructure.unit_of_work import unit_of_work
@@ -14,9 +16,7 @@ from app.shared.infrastructure.unit_of_work import unit_of_work
 def save(db: Session, owner: UUID, number: str, nickname: str) -> Beneficiary:
     try:
         with unit_of_work(db):
-            dest = db.scalar(select(BankAccount).where(BankAccount.account_number == number))
-            if not dest or dest.customer_id == owner or dest.status != "ACTIVE":
-                raise DomainError("DESTINATION_NOT_FOUND", "حساب المستفيد غير متاح")
+            dest = destination(db, owner, number, lock=True)
             if not nickname.strip():
                 raise DomainError("INVALID_NAME", "أدخل اسم المستفيد")
             account_id = dest.account_id
@@ -69,7 +69,11 @@ def freeze(db: Session, actor: UUID, aid: UUID, enabled: bool, reason: str) -> N
             raise DomainError("ACCOUNT_NOT_FOUND", "الحساب غير متاح")
         if acc.customer_id == actor or len(reason.strip()) < 5:
             raise DomainError("FORBIDDEN", "لا يمكن إجراء التغيير دون مبرر مستقل")
-        acc.status = "FROZEN" if enabled else "ACTIVE"
+        state = "FROZEN" if enabled else "ACTIVE"
+        if acc.status == state:
+            return
+        acc.status = state
+        inbox.notify(db, acc.customer_id, "FROZEN" if enabled else "UNFROZEN", aid, source=uuid4())
         append_audit(
             db,
             event_type="FREEZE_ACCOUNT" if enabled else "UNFREEZE_ACCOUNT",

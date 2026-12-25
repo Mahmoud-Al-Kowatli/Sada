@@ -2,7 +2,7 @@ import datetime as dt
 import hashlib
 import secrets
 from dataclasses import dataclass, field
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.core.security import create_access_token
 from app.models import OtpChallenge, User
 from app.models.identity import Credentials, Device, Refresh, SecurityEvent
+from app.modules.notifications.application import dispatch as inbox
 from app.shared.domain.exceptions import DomainError
 from app.shared.infrastructure.unit_of_work import unit_of_work
 
@@ -70,6 +71,7 @@ def issue(db: Session, user: User, agent: str, browser: bool) -> Tokens:
     )
     db.add(device)
     db.flush()
+    inbox.notify(db, user.user_id, "SIGNED_IN", user.user_id, source=device.session_id)
     return tokens(db, device, user, csrf)
 
 
@@ -90,12 +92,14 @@ def rotate(db: Session, secret: str, browser: bool, csrf: str | None) -> Tokens:
             row.used_at = now()
             return tokens(db, device, user, csrf if browser else None)
         device.revoked_at = now()
+        inbox.notify(db, user.user_id, "REFRESH_REUSE", user.user_id, source=device.session_id)
         db.add(SecurityEvent(user_id=device.user_id, event="REFRESH_REUSE"))
     raise unauthorized()
 
 
 def revoke_all(db: Session, user: User) -> None:
     user.session_version += 1
+    inbox.notify(db, user.user_id, "SESSIONS_REVOKED", user.user_id, source=uuid4())
     db.execute(
         update(Credentials)
         .where(Credentials.user_id == user.user_id, Credentials.enabled.is_(False))

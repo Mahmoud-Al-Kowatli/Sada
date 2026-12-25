@@ -3,6 +3,7 @@
 import datetime as dt
 import uuid
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -138,6 +139,25 @@ class CaseSummaryOut(BaseModel):
     created_at: dt.datetime
 
 
+class AssessmentOut(BaseModel):
+    status: str
+    spoof_score: str | None
+    threshold: str | None
+    quality_status: str
+    model_version: str
+    has_external_id: bool
+    window_index: int | None
+    processing_time_ms: int
+    assessed_at: str
+
+
+class TimelineItem(BaseModel):
+    at: dt.datetime
+    event: str
+    actor: str
+    details: str
+
+
 class CaseDetailOut(CaseSummaryOut):
     customer_email: str
     account_number: str
@@ -145,12 +165,12 @@ class CaseDetailOut(CaseSummaryOut):
     frozen_balance: Decimal
     transfer: TransferOut | None = None
     ticket: TicketOut | None = None
-    assessment: dict | None = None
+    assessment: AssessmentOut | None = None
     audio_available: bool = False
     decision: str | None = None
     decision_rationale: str | None = None
     reviewed_at: dt.datetime | None = None
-    timeline: list[dict] = []
+    timeline: list[TimelineItem] = []
 
 
 class CaseDecisionIn(BaseModel):
@@ -181,3 +201,219 @@ class AuditOut(BaseModel):
 class ApiError(BaseModel):
     code: str
     message: str
+
+
+class DeviceOut(BaseModel):
+    session_id: uuid.UUID
+    device: str
+    created_at: dt.datetime
+    expires_at: dt.datetime
+    current: bool
+
+
+class EnrollmentOut(BaseModel):
+    uri: str
+
+
+class AcceptedOut(BaseModel):
+    accepted: bool
+
+
+class LookupOut(BaseModel):
+    account_number: str
+    display_name: str
+    currency: str
+
+
+class BeneficiarySaved(BaseModel):
+    beneficiary_id: uuid.UUID
+    nickname: str
+
+
+class BeneficiaryOut(BeneficiarySaved):
+    account_number: str
+    currency: str
+    full_name: str
+
+
+class StatementEntry(BaseModel):
+    transfer_id: uuid.UUID | None
+    posted_at: str
+    ledger_tx_id: str
+    type: str
+    reference: str | None
+    amount: str
+    balance: str
+
+
+class StatementOut(BaseModel):
+    start: dt.date | None
+    end: dt.date | None
+    timezone: str
+    direction: str | None
+    period_count: int
+    credits: str
+    debits: str
+    account_number: str
+    currency: str
+    opening: str
+    closing: str
+    basis: str
+    count: int
+    rows: list[StatementEntry]
+
+
+class ReceiptOut(BaseModel):
+    transfer: TransferOut
+    posting: uuid.UUID | None
+    reversal: uuid.UUID | None
+    explanation: str
+
+
+class RunOut(BaseModel):
+    run_id: uuid.UUID
+    actor_id: uuid.UUID | None
+    created_at: dt.datetime
+    accounts_checked: int
+    postings_checked: int
+    issue_count: int
+
+
+class IssueOut(BaseModel):
+    issue_id: uuid.UUID
+    run_id: uuid.UUID
+    entity_id: uuid.UUID
+    code: str
+    expected: str
+    actual: str
+
+
+class ReconciliationOut(BaseModel):
+    run: RunOut
+    issues: list[IssueOut]
+
+
+class RolesOut(BaseModel):
+    user_id: uuid.UUID
+    roles: list[str]
+
+
+class AdminUserOut(RolesOut):
+    full_name: str
+    email: str
+    status: str
+
+
+class LedgerLine(BaseModel):
+    account_id: uuid.UUID
+    entry_type: str
+    amount: str
+
+
+class ReversalOut(BaseModel):
+    ledger_tx_id: uuid.UUID
+    reversal_of_id: uuid.UUID | None
+
+
+class LedgerOut(ReversalOut):
+    transaction_type: str
+    status: str
+    transfer_id: uuid.UUID | None
+    posted_at: dt.datetime | None
+    entries: list[LedgerLine]
+
+
+class SecurityEventOut(BaseModel):
+    event_id: uuid.UUID
+    user_id: uuid.UUID | None
+    event: str
+    created_at: dt.datetime
+
+
+class WebhookOut(BaseModel):
+    event_id: uuid.UUID
+    subject_id: uuid.UUID
+    received_at: dt.datetime
+    kind: str
+
+
+class CallOut(BaseModel):
+    id: uuid.UUID
+
+
+class WaitingOut(CallOut):
+    name: str
+
+
+class SignalOut(BaseModel):
+    sdp: str | None
+
+
+class ScoreOut(BaseModel):
+    level: Literal["low", "medium", "high", "unknown"]
+    value: float | None
+    model: str
+    status: str
+
+
+class StatusOut(BaseModel):
+    score: ScoreOut | None
+
+
+class Notice(BaseModel):
+    notification_id: uuid.UUID
+    event_type: str
+    category: str
+    priority: str
+    resource_type: str
+    resource_id: uuid.UUID
+    payload: dict[str, str]
+    created_at: dt.datetime
+    read_at: dt.datetime | None
+
+
+class Inbox(BaseModel):
+    items: list[Notice]
+    next_cursor: uuid.UUID | None
+
+
+class Unread(BaseModel):
+    count: int
+
+
+class Job(BaseModel):
+    event_id: uuid.UUID
+    kind: str
+    state: str
+    due_at: dt.datetime
+    updated_at: dt.datetime | None
+    attempts: int
+    retries: int
+    failure: str | None
+
+
+class WorkerOut(BaseModel):
+    worker_id: uuid.UUID
+    seen_at: dt.datetime
+    mode: str
+    healthy: bool
+
+
+class JobPage(BaseModel):
+    items: list[Job]
+    counts: dict[str, int]
+    workers: list[WorkerOut]
+
+
+class MediaConfig(BaseModel):
+    enabled: bool
+
+
+class RoomAccess(BaseModel):
+    id: uuid.UUID
+    url: str
+    token: str
+
+
+class RoomStatus(StatusOut):
+    claimed: bool

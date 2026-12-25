@@ -26,5 +26,6 @@ MANAGE = (
     "ledger.reconcile",
     "reports.export",
     "security.view",
+    "jobs.manage",
 )
 GRANTS = {"CUSTOMER": CUSTOMER, "REVIEW_EMPLOYEE": REVIEW, "SYSTEM_ADMIN": REVIEW + MANAGE}

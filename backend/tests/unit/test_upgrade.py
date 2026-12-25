@@ -23,6 +23,14 @@ def test_legacy_upgrade_preserves_balances_and_backfills_grants(tmp_path):
 
     run("alembic", "upgrade", "head")
     run("scripts.seed")
+    run("alembic", "downgrade", "0007")
+    with sqlite3.connect(path) as conn:
+        baseline = snapshot(conn)
+        assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name='notification'").fetchall()
+    run("alembic", "upgrade", "head")
+    with sqlite3.connect(path) as conn:
+        assert snapshot(conn) == baseline
+        assert conn.execute("SELECT COUNT(*) FROM notification").fetchone()[0] == 0
     run("alembic", "downgrade", "0004_assessment_link")
     conn = sqlite3.connect(path)
     try:
