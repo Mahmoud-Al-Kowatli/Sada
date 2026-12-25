@@ -11,3 +11,10 @@ venv/
 .DS_Store
 *.enc
 *.tsbuildinfo
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.dev-tools/
+frontend/test-results/
+frontend/playwright-report/
