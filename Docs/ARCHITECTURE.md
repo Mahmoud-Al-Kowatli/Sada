@@ -1,9 +1,11 @@
 # Architecture
 
+See [Phase 3.0–3.4](PHASE_3.md) for the current banking, identity and database contracts. [Phase 2](PHASE_2.md) records the baseline.
+
 ## Services
 ```
 Customer Web App / Staff Dashboard (React, :5173)
-        │ HTTPS JSON  (/api/v1, Bearer JWT)
+        │ HTTPS JSON  (/api/v1, HttpOnly cookies + CSRF or Bearer JWT)
         ▼
 Sada Platform API (FastAPI, :8000) ──── PostgreSQL (all ERD tables)
    ├─ auth            register/login/me (Argon2id, JWT HS256)
@@ -17,7 +19,7 @@ Sada Platform API (FastAPI, :8000) ──── PostgreSQL (all ERD tables)
 Sada AI (FastAPI, :8100) ──── SQLite assessments.db
    POST /v1/assessments  quality gate → mono 16 kHz → 4 s windows → classifier → aggregate → threshold
 ```
-Redis is provisioned in docker-compose for the planned task queue; not used yet.
+Docker Compose uses Redis for worker dispatch and request limits. PostgreSQL holds the durable work records. The worker also checks the reconciliation schedule.
 
 ## Backend module map (`backend/app`)
 | Path | Role |
@@ -25,17 +27,22 @@ Redis is provisioned in docker-compose for the planned task queue; not used yet.
 | `core/config.py` | `Settings` (env prefix `SADA_`), `.env` support |
 | `core/db.py` | engine/session, `Base`, `get_db` |
 | `core/security.py` | Argon2id hashing, JWT create/decode |
-| `models/entities.py` | the 14 ERD tables (see DOMAIN.md) |
+| `models/entities.py` | core entities and delivery records |
 | `schemas.py` | Pydantic request/response models |
-| `api/deps.py` | `current_user`, `require_roles(...)` |
+| `api/deps.py` | `current_user`, `require_permission(...)` |
 | `api/v1/*.py` | routers; translate service exceptions to `{code,message}` |
-| `services/ledger.py` | **Ledger Service** — the only place balances change |
-| `services/transfers.py` | UC-01 orchestration, settle/cancel held transfers |
-| `services/risk.py` | **Risk Engine** — `evaluate_transfer`, `evaluate_sensitive_request` |
-| `services/tickets.py` | UC-02 orchestration, audio validation, evidence encryption (Fernet) |
-| `services/cases.py` | UC-04 claim / evidence bundle / decision (atomic) |
+| `modules/ledger/application/posting.py` | **Ledger Service** — the only place balances change |
+| `modules/transfers/application/` | Transfer commands and account history projection |
+| `modules/transfers/application/settlement.py` | Transfer checks, posting and hold settlement |
+| `modules/risk/` | **Risk Engine** — `evaluate_transfer`, `evaluate_sensitive_request` |
+| `modules/support/` | UC-02 orchestration, audio validation, evidence encryption (Fernet) |
+| `modules/reviews/` | UC-04 claim / evidence bundle / decision (atomic) |
 | `services/ai_client.py` | HTTP client to Sada AI with graceful degradation |
-| `services/otp.py` | simulated OTP (hash + expiry; dev echo) |
+| `modules/identity/` | Sessions, recovery, permissions, TOTP, OTP delivery and limits |
+| `modules/accounts/` | Beneficiaries, account freezes, statements and exports |
+| `modules/administration/` | Role changes, settings, reversals, audit and security queries |
+| `modules/ledger/application/reconcile.py` | Manual and scheduled reconciliation |
+| `models/banking.py`, `models/identity.py` | Financial controls, sessions, grants and security events |
 | `services/settings_store.py` | SYSTEM_SETTING defaults + audited updates |
 | `services/references.py` | TRF/TKT/REV reference numbers |
 | `services/audit.py` | append-only AUDIT_LOG rows |
@@ -46,7 +53,9 @@ Redis is provisioned in docker-compose for the planned task queue; not used yet.
 `CUSTOMER` (web app) · `REVIEW_EMPLOYEE` (queue, cases, audio, stats, settings read) · `SYSTEM_ADMIN` (everything + settings write, users/roles, ledger reversal).
 A single USER table holds everyone; roles via USER_ROLE.
 
-## API contract (v1)
+## Selected API contracts (v1)
+
+These login examples use the programmatic client. Browser login uses `X-Sada-Client: web`. The generated `/openapi.json` and [Phase 3 notes](PHASE_3.md) cover the additions.
 ```
 POST /auth/register {full_name,email,password} → 201 {access_token, roles}
 POST /auth/login    {email,password}            → 200 {access_token, roles}
@@ -78,7 +87,7 @@ AssessmentOut: {assessment_id, status: COMPLETED|INSUFFICIENT_QUALITY|INVALID_AU
 ```
 
 ## Frontend map (`frontend/src`)
-`api/client.ts` fetch wrapper + types · `auth.tsx` AuthProvider (token in localStorage) · `components/Layout.tsx`
+`api/client.ts` fetch wrapper + types · `auth.tsx` AuthProvider (server sessions and HttpOnly cookies) · `components/Layout.tsx`
 Shell/nav, `Chip`, `AuthHero` · `pages/Auth.tsx` login/register · `pages/Home.tsx` · `pages/Transfers.tsx`
 list + 2-step new transfer + result · `pages/Support.tsx` tickets + new sensitive request · `pages/Review.tsx`
 queue + case screen · `styles/global.css` tokens.
