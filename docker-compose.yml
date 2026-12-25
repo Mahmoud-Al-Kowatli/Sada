@@ -24,6 +24,7 @@ services:
     build: ./backend
     environment: &banking
       SADA_REDIS_LIMITS: "true"
+      SADA_REDIS_INBOX: "true"
       SADA_RECONCILIATION_HOURS: "${SADA_RECONCILIATION_HOURS:-24}"
       SADA_QUEUE_ASSESSMENTS: "true"
       SADA_WEBHOOK_URL: http://backend:8000/api/v1/simulator/events
