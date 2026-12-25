@@ -61,6 +61,13 @@ jobs:
       run:
         working-directory: frontend
     steps:
+      # The test servers use fixed loopback ports in Linux's ephemeral range.
+      # Reserve them before package downloads create outbound connections.
+      - name: Reserve test ports on the disposable Ubuntu runner
+        working-directory: .
+        run: |
+          reserved=$(sysctl -n net.ipv4.ip_local_reserved_ports)
+          sudo sysctl -w "net.ipv4.ip_local_reserved_ports=${reserved:+$reserved,}55162,57880-57882,58062,58443"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
